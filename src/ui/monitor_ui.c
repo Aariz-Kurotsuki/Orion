@@ -524,7 +524,7 @@ static int clamp_transparency(long v) {
 }
 
 static void prefs_defaults(Prefs *pr) {
-    pr->refresh_ms = 1000;
+    pr->refresh_ms = 2000;
     pr->theme = 0;
     pr->sort_key = SORT_CPU;
     pr->sort_desc = true;
@@ -2524,10 +2524,24 @@ static gboolean first_tick_cb(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+/* Hidden, minimized or withdrawn windows need no sampling or redraws. */
+static bool window_needs_sample(const App *app) {
+    if (!app->window) return false;
+    if (!gtk_widget_get_visible(app->window) ||
+        !gtk_widget_get_mapped(app->window))
+        return false;
+    GdkWindow *gw = gtk_widget_get_window(app->window);
+    if (gw &&
+        (gdk_window_get_state(gw) &
+         (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN)))
+        return false;
+    return true;
+}
+
 static gboolean timer_cb(gpointer data) {
     App *app = data;
     if (app->destroyed) return G_SOURCE_REMOVE;
-    if (!app->paused) do_sample(app);
+    if (!app->paused && window_needs_sample(app)) do_sample(app);
     return G_SOURCE_CONTINUE;
 }
 

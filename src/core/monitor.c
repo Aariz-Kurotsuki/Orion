@@ -49,6 +49,34 @@ static bool read_proc_file(const char *root, const char *rel, size_t max,
     return mon_read_small_file(path, max, out, NULL, err, errsz) == 0;
 }
 
+/* Reads /proc/<pid>/stat straight into a caller buffer using openat on the
+ * already-open proc directory. Avoids per-process malloc/fstat overhead. */
+static bool read_proc_stat_at(int rootfd, long pid, char *buf, size_t cap) {
+    if (!buf || cap < 2) return false;
+    char rel[64];
+    int n = snprintf(rel, sizeof rel, "%ld/stat", pid);
+    if (n < 0 || (size_t)n >= sizeof rel) return false;
+    int fd;
+    do {
+        fd = openat(rootfd, rel, O_RDONLY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return false;
+    size_t len = 0;
+    while (len + 1 < cap) {
+        ssize_t got = read(fd, buf + len, cap - 1 - len);
+        if (got < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (got == 0) break;
+        len += (size_t)got;
+    }
+    close(fd);
+    if (len == 0) return false;
+    buf[len] = '\0';
+    return true;
+}
+
 static bool parse_cpu_line(const char *line, unsigned long long *total,
                            unsigned long long *idle, int *core_idx) {
     if (strncmp(line, "cpu", 3) != 0) return false;
@@ -279,12 +307,11 @@ static int cand_cmp_rss(const void *a, const void *b) {
 }
 
 /* Checks a bounded slice of /proc/<pid>/environ for a graphical session. */
-static bool proc_has_display(const char *root, long pid) {
-    char rel[64], path[PATH_MAX];
-    snprintf(rel, sizeof rel, "%ld/environ", pid);
-    int n = snprintf(path, sizeof path, "%s/%s", root, rel);
-    if (n < 0 || (size_t)n >= sizeof path) return false;
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
+static bool proc_has_display(int rootfd, long pid) {
+    char rel[64];
+    int n = snprintf(rel, sizeof rel, "%ld/environ", pid);
+    if (n < 0 || (size_t)n >= sizeof rel) return false;
+    int fd = openat(rootfd, rel, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
     char buf[4096];
     ssize_t got = read(fd, buf, sizeof buf);
@@ -304,16 +331,14 @@ static bool proc_has_display(const char *root, long pid) {
 }
 
 /* Reads /proc/<pid>/cmdline (NUL-separated) into a display string. */
-static void read_proc_cmd(const char *root, long pid, const char *fallback,
+static void read_proc_cmd(int rootfd, long pid, const char *fallback,
                           char *out, size_t outsz) {
     if (!out || outsz == 0) return;
     out[0] = '\0';
     char rel[64];
-    snprintf(rel, sizeof rel, "%ld/cmdline", pid);
-    char path[PATH_MAX];
-    int n = snprintf(path, sizeof path, "%s/%s", root, rel);
-    if (n < 0 || (size_t)n >= sizeof path) return;
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    int n = snprintf(rel, sizeof rel, "%ld/cmdline", pid);
+    if (n < 0 || (size_t)n >= sizeof rel) return;
+    int fd = openat(rootfd, rel, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         if (fallback) {
             size_t flen = strlen(fallback);
@@ -379,6 +404,7 @@ static void scan_processes(const char *root, MonState *state, double dt,
         out->ntop = 0;
         return;
     }
+    int rootfd = dirfd(dir);
     long hz = sysconf(_SC_CLK_TCK);
     if (hz <= 0) hz = 100;
     long pagesz = sysconf(_SC_PAGESIZE);
@@ -398,17 +424,15 @@ static void scan_processes(const char *root, MonState *state, double dt,
         errno = 0;
         long pid = strtol(de->d_name, &end, 10);
         if (errno || !end || *end || pid <= 0) continue;
-        char rel[64];
-        snprintf(rel, sizeof rel, "%ld/stat", pid);
-        char *data = NULL;
-        if (!read_proc_file(root, rel, 8192, &data, NULL, 0)) continue;
+        char data[4096];
+        if (rootfd < 0 || !read_proc_stat_at(rootfd, pid, data, sizeof data))
+            continue;
         char name[32] = "";
         char st = '?';
         unsigned long long ticks = 0, start = 0, rss_pages = 0;
         long tty_nr = 0;
         bool ok = parse_proc_stat(data, name, sizeof name, &st, &ticks,
                                   &start, &rss_pages, &tty_nr);
-        free(data);
         if (!ok) continue;
 
         unsigned long long prev_ticks = 0, prev_start = 0;
@@ -473,8 +497,6 @@ static void scan_processes(const char *root, MonState *state, double dt,
         new_start[nnew] = start;
         nnew++;
     }
-    closedir(dir);
-
     out->process_count = ncand;
     out->procs = ncand;
     if (ncand > 1) qsort(cands, ncand, sizeof *cands, cand_cmp);
@@ -510,9 +532,10 @@ static void scan_processes(const char *root, MonState *state, double dt,
         mp->rss_kb = cands[i].rss_kb;
         mp->state = cands[i].state;
         mp->tty_nr = cands[i].tty_nr;
-        read_proc_cmd(root, mp->pid, mp->name, mp->cmd, sizeof mp->cmd);
-        mp->is_app = cands[i].tty_nr != 0 || proc_has_display(root, mp->pid);
+        read_proc_cmd(rootfd, mp->pid, mp->name, mp->cmd, sizeof mp->cmd);
+        mp->is_app = cands[i].tty_nr != 0 || proc_has_display(rootfd, mp->pid);
     }
+    closedir(dir);
     free(cands);
     if (!oom) {
         free(state->proc_pid);

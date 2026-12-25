@@ -66,7 +66,7 @@ per-process CPU accounting, history graphs, JSON writer and status/mesh code.
   memory/swap composition bars, or network traffic share. Click a tile or use
   the arrow keys to switch resource.
 - **Preferences** — the **Settings** button at the bottom of the sidebar opens
-  a popover to change the refresh rate (0.5/1/2/5 s), theme (the eight
+  a popover to change the refresh rate (0.5/1/2/5 s, default 2 s), theme (the eight
   Black/White and Blue/Gold/Rose variants), per-core panel visibility, and
   header/sidebar transparency (0–80%) plus blur behind each panel.
   Preferences are validated and saved to
@@ -74,7 +74,8 @@ per-process CPU accounting, history graphs, JSON writer and status/mesh code.
   `~/.config/atlas-monitor/monitor.conf`); sorting choices are saved too.
 - **Pause and resume** — Space or the Pause button freezes sampling, keeps the
   last reading on screen, and publishes `state:"paused"`; resume samples
-  immediately, averaging rates over the whole paused gap.
+  immediately, averaging rates over the whole paused gap. Hidden, minimized or
+  unmapped windows skip sampling and redraws entirely until shown again.
 - **Constellation-aware** — publishes a contract-v1 `status.json`, shows
   sibling ATLAS nodes (Terminal, ATEX, AT-Find, Lyra, Quasar) passively from
   their status files, and has `--status`/`--mesh` CLI views.

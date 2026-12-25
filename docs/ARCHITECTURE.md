@@ -20,9 +20,10 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
     leave zeros.
   - `net/dev` — sums `rx_bytes` and `tx_bytes` across all non-`lo`
     interfaces and computes rates from deltas.
-  - `proc/<pid>/stat` — every numeric directory is read through a size-limited
-    reader and parsed with a `strrchr(')')` split so names with spaces and
-    parentheses keep working. CPU time is `utime + stime`; start time
+  - `proc/<pid>/stat` — every numeric directory is read through a
+    size-limited stack buffer using `openat` on the already-open proc
+    directory (no per-process malloc/fstat/path formatting) and parsed with a
+    `strrchr(')')` split so names with spaces and parentheses keep working. CPU time is `utime + stime`; start time
     (`field 22`) is kept with the pid so a reused pid gets no bogus delta.
     Per-process CPU is `delta_ticks / CLK_TCK / dt * 100`, capped at
     `100 * ncpu`. Names are sanitized (control bytes replaced, invalid UTF-8
@@ -30,10 +31,11 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
     union of the top 40 CPU candidates and the largest-RSS candidates (up to
     `MON_MAX_PROCS`, 64) so the UI can sort by either metric, while the true
     count is kept in `process_count`. For each returned process
-    `/proc/<pid>/cmdline` is read with a bounded raw read (NULs become
-    spaces, collapsed and sanitized, 159-byte limit) and falls back to the
-    process name when empty or unreadable. The per-pid table is replaced only after a complete
-    walk; allocation failure keeps the old table.
+    `/proc/<pid>/cmdline` is read with a bounded raw read via `openat`
+    (NULs become spaces, collapsed and sanitized, 159-byte limit) and falls
+    back to the process name when empty or unreadable; the display check opens
+    `/proc/<pid>/environ` the same way. The per-pid table is replaced only
+    after a complete walk; allocation failure keeps the old table.
   All reads use the shared bounded small-file reader; every allocation is
   checked and the snapshot is a plain value struct copied by the caller.
 - **`util.c` / `util.h`** — byte/number formatting, strict UTF-8 validation
@@ -151,7 +153,11 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
   in the monochrome themes.
 - **Sampling** — `do_sample` calls `mon_sample` once immediately when the
   window opens and then from a `g_timeout_add` timer using
-  `prefs.refresh_ms`. Each success pushes CPU/memory/swap/network rx/tx into
+  `prefs.refresh_ms` (new installs default to 2000 ms). The timer callback
+  skips sampling and redraws entirely while the window is hidden, unmapped,
+  iconified or withdrawn, so a minimized monitor costs no CPU; it resumes on
+  the next tick after the window is shown again. Each success pushes
+  CPU/memory/swap/network rx/tx into
   fixed 120-sample histories (`memmove` shift), rebuilds process matches,
   updates sidebar/detail/status labels, queues redraws, writes status JSON
   with state `live` or `paused`, and refreshes the mesh line every 5
