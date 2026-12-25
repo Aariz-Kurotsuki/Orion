@@ -12,7 +12,7 @@
 #endif
 
 static void print_help(const char *prog) {
-    printf("ATLAS Monitor %s — lightweight system monitor\n"
+    printf("Orion (atlas-monitor) %s — system monitor for the ATLAS desktop\n"
            "Usage: %s [options]\n\n"
            "Options:\n"
            "  --ui               open the live monitor window\n"

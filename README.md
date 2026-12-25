@@ -1,17 +1,15 @@
-# ATLAS Monitor
+# Orion
 
-A small, fast system monitor for the ATLAS desktop, written from scratch in
-C99 with only GTK3, Cairo and Pango for the window.
+Orion is the ATLAS system monitor, built in C99 with GTK3, Cairo and Pango.
 
-![ATLAS Monitor 0.5.0 Processes page in the Black · Blue theme: custom ATLAS header bar, sidebar with Settings, icon-bearing process table with heat cells and End task bar](docs/atlas-monitor.png)
+![Orion 0.5.0 Processes page in the Black · Blue theme: custom ATLAS header bar, sidebar with Settings, icon-bearing process table with heat cells and End task bar](docs/atlas-monitor.png)
 
-![ATLAS Monitor 0.5.0 Performance page: resource tiles with icons and sparklines, large utilization graph, stat tiles and per-core grid](docs/atlas-monitor-performance.png)
+![Orion 0.5.0 Performance page: resource tiles with icons and sparklines, large utilization graph, stat tiles and per-core grid](docs/atlas-monitor-performance.png)
 
-![ATLAS Monitor 0.5.0 Processes page in the White · Blue theme](docs/atlas-monitor-white.png)
+![Orion 0.5.0 Processes page in the White · Blue theme](docs/atlas-monitor-white.png)
 
-ATLAS Monitor does not call `top`, `free`, `ps`, `vnstat` or any desktop
-monitor library. The `/proc` parser, rate calculator, per-process CPU
-accounting, history graphs, JSON writer and status/mesh code are its own.
+Orion reads Linux `/proc` directly with its own parser, rate calculator,
+per-process CPU accounting, history graphs, JSON writer and status/mesh code.
 
 ## What makes it different
 
@@ -28,11 +26,10 @@ accounting, history graphs, JSON writer and status/mesh code are its own.
   names and command lines are sanitized for control bytes and invalid UTF-8;
   the tracked set is a union of the top 40 CPU processes and the largest-RSS
   processes (up to 64 total), while the true process count is reported.
-- **Task-Manager-style layout with its own ATLAS skin** — a custom top bar
-  (logo, brand, live/paused pill, centered search or page pill, Pause) and a
-  sidebar with *Processes*, *Performance*, live activity, ATLAS mesh and a
-  **Settings** button at the bottom, instead of a menu/tab strip. Pages slide
-  between *Processes* and *Performance*.
+- **Own ATLAS layout** — a custom top bar (logo, Orion brand, live/paused
+  pill, centered search or page pill, Pause) and a sidebar with *Processes*,
+  *Performance*, live activity, ATLAS mesh and a **Settings** button at the
+  bottom. Pages slide between *Processes* and *Performance*.
 - **Frosted glass header and sidebar** — when the desktop has a compositing
   manager and an RGBA visual, the window is RGBA and the top bar/sidebar are
   translucent (with the main cards lightly so), so the desktop and any
@@ -74,7 +71,7 @@ accounting, history graphs, JSON writer and status/mesh code are its own.
   last reading on screen, and publishes `state:"paused"`; resume samples
   immediately, averaging rates over the whole paused gap.
 - **Constellation-aware** — publishes a contract-v1 `status.json`, shows
-  sibling ATLAS nodes (Terminal, ATEX, AT-Find, Edit, Disk) passively from
+  sibling ATLAS nodes (Terminal, ATEX, AT-Find, Lyra, Quasar) passively from
   their status files, and has `--status`/`--mesh` CLI views.
 - **Safe by default** — validated JSON output (invalid UTF-8 escaped), bounded
   reads of sibling status files, atomic state writes, and dead pids or
@@ -132,7 +129,7 @@ state).
   counts include the processes currently matching the filter.
 - **Select/inspect** — click a row or use **Up/Down/PageUp/PageDown/Home/End**;
   the bottom bar shows PID, state, CPU, RSS and the command line.
-- **End task** — click the button or press **Delete** and confirm; Monitor
+- **End task** — click the button or press **Delete** and confirm; Orion
   sends `SIGTERM` to the selected process (own processes only).
 - **Performance** — click a resource tile or use the arrow keys; **Space**
   toggles pause from either page.
@@ -151,7 +148,10 @@ line, and the mesh is read only at startup, on focus, and on pause/resume.
 
 ## Integration
 
-ATLAS Monitor is a node in the ATLAS constellation (contract v1).
+Orion is a node in the ATLAS constellation (contract v1) under the node id
+`atlas-monitor`. The user-facing name is Orion; the binary, desktop file,
+config/cache/state directories and node id remain `atlas-monitor` for
+compatibility.
 
 **Publishes:** while the window is open, `<cache>/atlas-monitor/status.json`
 is written atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else
@@ -171,7 +171,7 @@ object).
 
 **Consumes (optional):** the window's bottom line and `--mesh` read the
 contract-v1 status files of sibling nodes — ATLAS Terminal, ATEX, AT-Find,
-ATLAS Edit and ATLAS Disk — from the same cache root at startup/focus only.
+Lyra (`atlas-edit`) and Quasar (`atlas-disk`) — from the same cache root at startup/focus only.
 Dead pids, malformed JSON and wrong node ids fail closed; AT-Find is allowed
 to have no pid. Nothing is polled or spawned.
 
@@ -203,7 +203,7 @@ atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
   variables, not a desktop app inventory.
 - Process icons are matched by name (with built-in aliases) against the
   installed icon theme; unknown processes show a neutral initial tile.
-- Backdrop blur is done by the desktop compositor, not by Monitor: Monitor
+- Backdrop blur is done by the desktop compositor, not by Orion: Orion
   only provides the translucent RGBA window, so the glass look depends on the
   compositor's blur setting. Without a compositor the window is opaque.
 - Memory follows `MemAvailable` when present (falling back to

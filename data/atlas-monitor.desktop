@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=ATLAS Monitor
+Name=Orion
 GenericName=System Monitor
-Comment=Lightweight system monitor with ATLAS constellation awareness
+Comment=System monitor with ATLAS constellation awareness
 Exec=atlas-monitor --ui
 TryExec=atlas-monitor
 Icon=atlas-monitor

@@ -478,11 +478,11 @@ static void test_report_status_mesh(const char *base) {
     check(!mesh.node[MON_MESH_ATEX].present, "mesh malformed absent");
     char *summary = mon_mesh_summary(&mesh);
     check(summary && strstr(summary, "Terminal src") &&
-              strstr(summary, "Disk Downloads (idle)"),
+              strstr(summary, "Quasar Downloads (idle)"),
           "mesh summary");
     free(summary);
     char *details = mon_mesh_details(&mesh);
-    check(details && strstr(details, "ATLAS Disk") &&
+    check(details && strstr(details, "Quasar — ") &&
               strstr(details, "AT-Find — 4200 files"),
           "mesh details");
     free(details);

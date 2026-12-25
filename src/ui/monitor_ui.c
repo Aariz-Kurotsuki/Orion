@@ -2845,7 +2845,6 @@ int monitor_ui_run(void) {
     }
     add_class(app->window, "mon-window");
     gtk_window_set_default_size(GTK_WINDOW(app->window), 1120, 760);
-    gtk_window_set_title(GTK_WINDOW(app->window), "ATLAS Monitor");
     gtk_window_set_icon_name(GTK_WINDOW(app->window), "atlas-monitor");
     GdkGeometry geo;
     memset(&geo, 0, sizeof geo);
@@ -2874,8 +2873,8 @@ int monitor_ui_run(void) {
     gtk_box_pack_start(GTK_BOX(brand), app->logo_area, FALSE, FALSE, 0);
     GtkWidget *btext = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_valign(btext, GTK_ALIGN_CENTER);
-    GtkWidget *b1 = make_label("ATLAS", "mon-brand", 0.0f);
-    GtkWidget *b2 = make_label("MONITOR", "mon-brand-sub", 0.0f);
+    GtkWidget *b1 = make_label("Orion", "mon-brand", 0.0f);
+    GtkWidget *b2 = make_label("ATLAS", "mon-brand-sub", 0.0f);
     gtk_box_pack_start(GTK_BOX(btext), b1, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(btext), b2, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(brand), btext, FALSE, FALSE, 0);
@@ -2919,6 +2918,7 @@ int monitor_ui_run(void) {
 
     gtk_header_bar_pack_end(GTK_HEADER_BAR(header), app->pause_btn);
     gtk_window_set_titlebar(GTK_WINDOW(app->window), header);
+    gtk_window_set_title(GTK_WINDOW(app->window), "Orion");
 
     /* Sidebar. */
     GtkWidget *sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -2976,7 +2976,7 @@ int monitor_ui_run(void) {
     gtk_label_set_max_width_chars(GTK_LABEL(app->status_label), 22);
     gtk_label_set_xalign(GTK_LABEL(app->status_label), 0.0f);
     gtk_box_pack_start(GTK_BOX(bottom), app->status_label, FALSE, FALSE, 0);
-    char *ver = g_strdup_printf("ATLAS Monitor v%s · C99 · GTK3 · /proc",
+    char *ver = g_strdup_printf("Orion v%s · C99 · GTK3 · /proc",
                                 MON_VERSION);
     GtkWidget *ver_label = make_label(ver, "mon-side-dim", 0.0f);
     g_free(ver);

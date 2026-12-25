@@ -1,6 +1,7 @@
-# ATLAS Monitor architecture
+# Orion architecture
 
-ATLAS Monitor is split into a display-free C99 core under `src/core/` and an
+Orion (binary and node id `atlas-monitor`) is split into a display-free C99
+core under `src/core/` and an
 optional GTK3/Cairo UI under `src/ui/`. The CLI in `src/main.c` links the core
 with either the GTK UI or a small stub when GTK3 is unavailable.
 

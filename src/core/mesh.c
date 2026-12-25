@@ -19,7 +19,7 @@
 static const char *const node_ids[MON_MESH_COUNT] = {
     "atlas-terminal", "atex", "atfind", "atlas-edit", "atlas-disk"};
 static const char *const node_labels[MON_MESH_COUNT] = {
-    "Terminal", "ATEX", "AT-Find", "Edit", "Disk"};
+    "Terminal", "ATEX", "AT-Find", "Lyra", "Quasar"};
 
 const char *mon_mesh_node_id(MonMeshKind kind) {
     if (kind < 0 || kind >= MON_MESH_COUNT) return "";
@@ -202,9 +202,9 @@ char *mon_mesh_summary(const MonMesh *mesh) {
             format_count(cnt, sizeof cnt, n->entries);
             fprintf(f, "AT-Find %s files", cnt);
         } else if (k == MON_MESH_EDIT) {
-            fprintf(f, "Edit %s", n->path[0] ? base_name(n->path) : "idle");
+            fprintf(f, "Lyra %s", n->path[0] ? base_name(n->path) : "idle");
         } else if (k == MON_MESH_DISK) {
-            fprintf(f, "Disk %s", n->path[0] ? base_name(n->path) : "idle");
+            fprintf(f, "Quasar %s", n->path[0] ? base_name(n->path) : "idle");
             if (n->theme[0]) fprintf(f, " (%s)", n->theme);
         }
     }
@@ -246,14 +246,14 @@ char *mon_mesh_details(const MonMesh *mesh) {
             if (n->path[0]) fprintf(f, " at %s", n->path);
             if (n->version[0]) fprintf(f, " (v%s)", n->version);
         } else if (k == MON_MESH_EDIT) {
-            fprintf(f, "ATLAS Edit — %s", n->path[0] ? n->path : "untitled");
+            fprintf(f, "Lyra — %s", n->path[0] ? n->path : "untitled");
             if (n->lang[0]) fprintf(f, " (%s)", n->lang);
             if (n->theme[0]) fprintf(f, ", theme %s", n->theme);
             if (n->version[0]) fprintf(f, " v%s", n->version);
         } else if (k == MON_MESH_DISK) {
             char sz[32];
             mon_format_bytes(n->disk, sz, sizeof sz);
-            fprintf(f, "ATLAS Disk — %s", n->path[0] ? n->path : "?");
+            fprintf(f, "Quasar — %s", n->path[0] ? n->path : "?");
             if (n->theme[0]) fprintf(f, " (%s", n->theme);
             if (n->disk > 0)
                 fprintf(f, "%s%s", n->theme[0] ? ", " : " (", sz);
