@@ -21,15 +21,26 @@ accounting, history graphs, JSON writer and status/mesh code are its own.
   is tracked together with its start time from `/proc/<pid>/stat`; a new
   process reusing an old pid starts from zero.
 - **Bounded work** — `/proc` reads are size-limited and NUL-checked; process
-  names are sanitized for control bytes and invalid UTF-8; the top 64
-  processes by CPU then RSS are tracked while the true process count is
-  reported.
+  names and command lines are sanitized for control bytes and invalid UTF-8;
+  the tracked set is a union of the top 40 CPU processes and the largest-RSS
+  processes (up to 64 total), while the true process count is reported.
+- **Sortable process table** — click any header (PID, CPU %, MEMORY, NAME) or
+  press **S** to cycle the sort; the selected row can be moved with the arrow
+  keys / PageUp / PageDown, and the detail line shows its PID, state, CPU,
+  RSS and full command line from `/proc/<pid>/cmdline` (falling back to the
+  process name).
 - **Process filter** — type in the filter field to show only tracked
-  processes whose name contains the text (UTF-8 aware, case-insensitive); the
-  `PROCESSES` card shows how many match. Esc clears the filter and returns to
-  the window shortcuts.
-- **Live graphs with Cairo** — CPU and memory history (120 samples) and
-  per-core bars are drawn with the tool's own renderer, no chart library.
+  processes whose name, command line or PID contains the text (UTF-8 aware,
+  case-insensitive); the `PROCESSES` card shows how many match. Esc clears
+  the filter and returns to the window shortcuts.
+- **Live HUD with Cairo** — CPU, memory and network history graphs (120
+  samples), a per-core tile grid, usage bars behind the process numbers and
+  rounded dark cards are drawn with the tool's own renderer, no chart library.
+  Four accent themes (Rose, Aurora, Amber, Ice) are available in Preferences.
+- **Preferences** — the gear button opens a popover to change the refresh
+  rate (0.5/1/2/5 s), HUD theme and per-core panel visibility. Preferences are
+  validated and saved to `$XDG_CONFIG_HOME/atlas-monitor/monitor.conf` (else
+  `~/.config/atlas-monitor/monitor.conf`); sorting choices are saved too.
 - **Pause and resume** — Space or the Pause button freezes sampling, keeps the
   last reading on screen, and publishes `state:"paused"`; resume samples
   immediately, averaging rates over the whole paused gap.
@@ -77,9 +88,15 @@ state).
 
 ### Window controls
 
-- **Filter processes** — click the filter field and type to narrow the table;
-  **Esc** clears it and moves focus back to the window (typing `q` or Space in
-  the field edits the filter instead of pausing or closing).
+- **Filter processes** — click the filter field, press **F** or **/** to
+  focus it and type to narrow the table; **Esc** clears it and moves focus
+  back to the window (typing `q` or Space in the field edits the filter
+  instead of pausing or closing).
+- **Sort processes** — click a column header to sort by PID, CPU %, memory or
+  name; click again to reverse. **S** cycles the sort columns.
+- **Select/inspect** — click a row or use **Up/Down/PageUp/PageDown/Home/End**;
+  the line below the table shows the command line of the selected process.
+  The mouse wheel scrolls the table when there are more matches than rows.
 - **Pause / Resume** button or **Space** freezes and resumes sampling.
 - **q**, **Ctrl+Q** or **Esc** closes the window (when the filter is not
   focused).
@@ -87,8 +104,9 @@ state).
   other nodes are present; hover it for per-node details (path, branch, theme,
   version, indexed files, scan state).
 
-Sampling happens once per second from a GLib timer on the main loop; the read
-is small and there is no worker thread. `focus-in` refreshes the passive mesh
+Sampling happens on a GLib timer on the main loop (once per second by
+default, configurable in Preferences); the read is small and there is no
+worker thread. `focus-in` refreshes the passive mesh
 line, and the mesh is read only at startup, on focus, and on pause/resume.
 
 ## Integration
@@ -100,7 +118,7 @@ is written atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else
 `~/.cache`):
 
 ```json
-{"node":"atlas-monitor","contract":1,"version":"0.2.0","present":true,"pid":1234,
+{"node":"atlas-monitor","contract":1,"version":"0.3.0","present":true,"pid":1234,
  "updated":1700000000,"state":"live","cpu":12.50,"ncpu":4,"mem_pct":31.80,
  "mem_used_kb":2535800,"mem_total_kb":7972040,"swap_pct":18.60,"load":1.54,
  "load1":1.66,"load2":1.69,"procs":213,"running":5,"uptime":121133.50,
@@ -124,7 +142,7 @@ atlas-monitor --status --json   # {"node":"atlas-monitor","contract":1,...,"pres
 atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
 ```
 
-## Limitations in 0.2.0
+## Limitations in 0.3.0
 
 - Linux `/proc` only; there is no support for other operating systems or
   non-procfs mounts beyond pointing `ATLAS_MONITOR_PROC` at a proc-shaped
@@ -134,15 +152,17 @@ atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
   (9 fields) are skipped.
 - CPU percentages are relative to the sampling interval (roughly one second);
   short-lived processes can be missed between samples.
-- The process table shows 8 rows from the top 64 candidates tracked per
-  sample; the filter only searches those candidates. There is no sort column,
-  signal sending or detailed process view, and no disk I/O or temperature
-  sensors yet.
+- The process table and filter operate on the up to 64 tracked candidates
+  (a union of top CPU and top RSS processes), not every process on the
+  system. There is no signal sending and no disk I/O or temperature sensors
+  yet.
 - Memory follows `MemAvailable` when present (falling back to
   free+buffers+cached); cgroup/container limits are not considered.
 - History holds 120 samples per graph and is not persisted between runs.
 - Sampling runs on the GTK main loop; a very slow `/proc` (for example a
   network-mounted fake root) would make the UI stutter.
+- Command lines are read only for the tracked candidates and truncated to
+  159 bytes.
 
 ## Tests
 
@@ -152,4 +172,5 @@ proc root covering CPU/per-core/per-process deltas, load average, uptime,
 memory and swap fallbacks, `/proc/net/dev` non-loopback sums and rates, zero
 interval handling, missing-proc failure, report text/JSON, status
 path/write/remove, capped process candidates, and mesh parsing with
-present/no-pid/dead-pid/malformed nodes.
+present/no-pid/dead-pid/malformed nodes. The GUI prefs, themes, sorting and
+command-line fallback are verified manually under Xvfb.

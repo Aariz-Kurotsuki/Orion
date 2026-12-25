@@ -9,12 +9,14 @@
  * between calls, and returns a small immutable snapshot. */
 
 #define MON_MAX_CPUS 64
-/* Keep enough candidates for the UI filter to search beyond the visible rows. */
+/* Track a union of the top CPU and top RSS processes so the UI can sort by
+ * either metric and still keep enough candidates for its filter. */
 #define MON_MAX_PROCS 64
 
 typedef struct {
     long pid;
     char name[32];
+    char cmd[160]; /* sanitized command line, falls back to name */
     double cpu_pct;
     unsigned long long rss_kb;
     char state;

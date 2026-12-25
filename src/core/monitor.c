@@ -4,6 +4,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -262,6 +263,67 @@ static int cand_cmp(const void *a, const void *b) {
     return 0;
 }
 
+static int cand_cmp_rss(const void *a, const void *b) {
+    const ProcCand *pa = a;
+    const ProcCand *pb = b;
+    if (pa->rss_kb != pb->rss_kb) return pa->rss_kb > pb->rss_kb ? -1 : 1;
+    if (pa->cpu_pct != pb->cpu_pct) return pa->cpu_pct > pb->cpu_pct ? -1 : 1;
+    if (pa->pid != pb->pid) return pa->pid < pb->pid ? -1 : 1;
+    return 0;
+}
+
+/* Reads /proc/<pid>/cmdline (NUL-separated) into a display string. */
+static void read_proc_cmd(const char *root, long pid, const char *fallback,
+                          char *out, size_t outsz) {
+    if (!out || outsz == 0) return;
+    out[0] = '\0';
+    char rel[64];
+    snprintf(rel, sizeof rel, "%ld/cmdline", pid);
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof path, "%s/%s", root, rel);
+    if (n < 0 || (size_t)n >= sizeof path) return;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    char buf[512];
+    ssize_t got = 0;
+    while (got < (ssize_t)sizeof buf) {
+        ssize_t r = read(fd, buf + got, sizeof buf - (size_t)got);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0) break;
+        got += r;
+    }
+    close(fd);
+    if (got <= 0) return;
+    for (ssize_t i = 0; i < got; i++)
+        if (buf[i] == '\0') buf[i] = ' ';
+    while (got > 0 && (buf[got - 1] == ' ' || buf[got - 1] == '\n')) got--;
+    char clean[160];
+    sanitize_copy(clean, sizeof clean, buf, (size_t)got);
+    /* Collapse repeated spaces produced by trailing NUL padding. */
+    size_t w = 0;
+    bool prev_space = false;
+    for (size_t i = 0; clean[i] && w + 1 < outsz; i++) {
+        char c = clean[i];
+        if (c == ' ') {
+            if (prev_space) continue;
+            prev_space = true;
+        } else {
+            prev_space = false;
+        }
+        out[w++] = c;
+    }
+    out[w] = '\0';
+    if (!out[0] && fallback) {
+        size_t flen = strlen(fallback);
+        if (flen >= outsz) flen = outsz - 1;
+        memcpy(out, fallback, flen);
+        out[flen] = '\0';
+    }
+}
+
 static bool all_digits(const char *s) {
     if (!s || !s[0]) return false;
     for (const char *p = s; *p; p++)
@@ -375,14 +437,38 @@ static void scan_processes(const char *root, MonState *state, double dt,
     out->process_count = ncand;
     out->procs = ncand;
     if (ncand > 1) qsort(cands, ncand, sizeof *cands, cand_cmp);
+    /* Select a union of top CPU and top RSS processes so the UI can sort by
+     * either metric without losing candidates. The result is in CPU order. */
+    size_t picked = ncand < 40 ? ncand : 40;
+    if (picked < MON_MAX_PROCS && ncand > picked) {
+        ProcCand *by_rss = malloc(ncand * sizeof *by_rss);
+        if (by_rss) {
+            memcpy(by_rss, cands, ncand * sizeof *by_rss);
+            qsort(by_rss, ncand, sizeof *by_rss, cand_cmp_rss);
+            for (size_t i = 0; i < ncand && picked < MON_MAX_PROCS; i++) {
+                bool dup = false;
+                for (size_t k = 0; k < picked; k++) {
+                    if (cands[k].pid == by_rss[i].pid) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) continue;
+                cands[picked++] = by_rss[i];
+            }
+            free(by_rss);
+        }
+    }
+    if (picked > 1) qsort(cands, picked, sizeof *cands, cand_cmp);
     out->ntop = 0;
-    for (size_t i = 0; i < ncand && out->ntop < MON_MAX_PROCS; i++) {
+    for (size_t i = 0; i < picked && out->ntop < MON_MAX_PROCS; i++) {
         MonProc *mp = &out->top[out->ntop++];
         mp->pid = cands[i].pid;
         memcpy(mp->name, cands[i].name, sizeof mp->name);
         mp->cpu_pct = cands[i].cpu_pct;
         mp->rss_kb = cands[i].rss_kb;
         mp->state = cands[i].state;
+        read_proc_cmd(root, mp->pid, mp->name, mp->cmd, sizeof mp->cmd);
     }
     free(cands);
     if (!oom) {
