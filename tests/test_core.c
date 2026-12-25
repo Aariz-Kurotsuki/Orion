@@ -282,6 +282,31 @@ static void test_monitor(const char *base) {
     check(s4.ntop == 0 && s4.process_count == 0, "no processes in empty proc");
     mon_state_destroy(&st2);
 
+    /* Many processes: the candidate list is capped at MON_MAX_PROCS. */
+    char proc3[PATH_MAX];
+    join(proc3, sizeof proc3, base, "proc3");
+    mon_mkdir_p(proc3, 0700);
+    join(path, sizeof path, proc3, "stat");
+    write_text(path, "cpu 10 0 10 80 0 0 0 0\n");
+    join(path, sizeof path, proc3, "meminfo");
+    write_text(path, "MemTotal: 1000 kB\nMemAvailable: 500 kB\n");
+    for (int i = 0; i < 70; i++) {
+        char pid[16];
+        snprintf(pid, sizeof pid, "%d", 1000 + i);
+        make_pid(proc3, pid, "worker", 'S', (unsigned long long)i, 0,
+                 100 + (unsigned long long)i, 10 + (unsigned long long)i);
+    }
+    MonState st4;
+    mon_state_init(&st4);
+    MonSample s5;
+    check(mon_sample_at(&st4, proc3, 5.0, &s5, err, sizeof err) == 0,
+          "many processes sample");
+    check(s5.process_count == 70 && s5.procs == 70, "many processes counted");
+    check(s5.ntop == MON_MAX_PROCS, "top processes capped at MON_MAX_PROCS");
+    check(s5.top[0].pid == 1069 && s5.top[MON_MAX_PROCS - 1].pid == 1006,
+          "capped processes sorted by rss");
+    mon_state_destroy(&st4);
+
     /* Failures. */
     MonState st3;
     mon_state_init(&st3);
@@ -402,7 +427,7 @@ static void test_report_status_mesh(const char *base) {
     join(fp, sizeof fp, d, "status.json");
     snprintf(body, sizeof body,
              "{\"node\":\"atlas-disk\",\"contract\":1,\"present\":true,"
-             "\"pid\":%ld,\"version\":\"0.1.0\",\"root\":\"/home/tester/Downloads\","
+             "\"pid\":%ld,\"version\":\"0.2.0\",\"root\":\"/home/tester/Downloads\","
              "\"state\":\"idle\",\"disk\":123456}\n",
              (long)getpid());
     check(write_text(fp, body), "mesh disk status");

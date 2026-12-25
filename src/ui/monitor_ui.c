@@ -31,6 +31,8 @@ typedef struct {
     GtkWidget *proc_sub;
     GtkWidget *proc_grid;
     GtkWidget *proc_cells[PROC_ROWS][5];
+    GtkWidget *filter_entry;
+    char filter[128];
     GtkWidget *graph_cpu;
     GtkWidget *graph_mem;
     GtkWidget *cores_area;
@@ -154,15 +156,35 @@ static void update_cards(App *app) {
 
     snprintf(a, sizeof a, "%llu", s->procs);
     gtk_label_set_text(GTK_LABEL(app->proc_value), a);
-    snprintf(b, sizeof b, "%d shown by CPU", s->ntop);
+
+    char *needle = app->filter[0] ? g_utf8_casefold(app->filter, -1) : NULL;
+    int matches[MON_MAX_PROCS];
+    int nmatches = 0;
+    for (int i = 0; i < s->ntop && i < MON_MAX_PROCS; i++) {
+        if (!needle || !needle[0]) {
+            matches[nmatches++] = i;
+            continue;
+        }
+        char *folded = g_utf8_casefold(s->top[i].name, -1);
+        bool hit = folded && strstr(folded, needle) != NULL;
+        g_free(folded);
+        if (hit) matches[nmatches++] = i;
+    }
+    g_free(needle);
+    if (app->filter[0])
+        snprintf(b, sizeof b, "%d matching", nmatches);
+    else {
+        int visible = nmatches < PROC_ROWS ? nmatches : PROC_ROWS;
+        snprintf(b, sizeof b, "top %d of %d tracked", visible, s->ntop);
+    }
     gtk_label_set_text(GTK_LABEL(app->proc_sub), b);
 
     for (int row = 0; row < PROC_ROWS; row++) {
         for (int col = 0; col < 5; col++) {
             const char *txt = "";
             char buf[64];
-            if (row < s->ntop) {
-                const MonProc *p = &s->top[row];
+            if (row < nmatches) {
+                const MonProc *p = &s->top[matches[row]];
                 if (col == 0) {
                     snprintf(buf, sizeof buf, "%ld", p->pid);
                     txt = buf;
@@ -400,6 +422,22 @@ static gboolean focus_cb(GtkWidget *widget, GdkEventFocus *ev, gpointer data) {
     return FALSE;
 }
 
+static void filter_changed(GtkSearchEntry *entry, gpointer data) {
+    App *app = data;
+    const char *text = gtk_entry_get_text(GTK_ENTRY(entry));
+    g_strlcpy(app->filter, text ? text : "", sizeof app->filter);
+    if (app->have_sample) update_cards(app);
+}
+
+static void filter_stop(GtkSearchEntry *entry, gpointer data) {
+    App *app = data;
+    gtk_entry_set_text(GTK_ENTRY(entry), "");
+    app->filter[0] = '\0';
+    if (app->have_sample) update_cards(app);
+    /* Hand keyboard focus back so Space/q/Ctrl+Q work as window shortcuts. */
+    gtk_widget_grab_focus(app->cores_area);
+}
+
 static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
     App *app = data;
     (void)widget;
@@ -410,6 +448,8 @@ static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
         }
         return FALSE;
     }
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(app->window));
+    if (focus && focus == app->filter_entry) return FALSE;
     if (ev->keyval == GDK_KEY_space) {
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pause_btn),
                                      !app->paused);
@@ -510,10 +550,32 @@ int monitor_ui_run(void) {
     g_signal_connect(app->cores_area, "draw", G_CALLBACK(draw_cores_cb), app);
     gtk_box_pack_start(GTK_BOX(outer), app->cores_area, FALSE, FALSE, 0);
 
+    GtkWidget *proc_head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(proc_head, 12);
+    GtkWidget *proc_title = make_label("TOP PROCESSES", "tablehead", 0.0f);
+    gtk_widget_set_valign(proc_title, GTK_ALIGN_CENTER);
+    app->filter_entry = gtk_search_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->filter_entry),
+                                   "Filter processes…");
+    gtk_entry_set_width_chars(GTK_ENTRY(app->filter_entry), 24);
+    gtk_entry_set_max_length(GTK_ENTRY(app->filter_entry), 96);
+    gtk_widget_set_valign(app->filter_entry, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(app->filter_entry,
+                                "Show only tracked processes whose name "
+                                "contains this text (Esc clears and returns "
+                                "to the window shortcuts)");
+    g_signal_connect(app->filter_entry, "search-changed",
+                     G_CALLBACK(filter_changed), app);
+    g_signal_connect(app->filter_entry, "stop-search",
+                     G_CALLBACK(filter_stop), app);
+    gtk_box_pack_start(GTK_BOX(proc_head), proc_title, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(proc_head), app->filter_entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(outer), proc_head, FALSE, FALSE, 0);
+
     app->proc_grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(app->proc_grid), 16);
     gtk_grid_set_row_spacing(GTK_GRID(app->proc_grid), 2);
-    gtk_widget_set_margin_top(app->proc_grid, 12);
+    gtk_widget_set_margin_top(app->proc_grid, 4);
     const char *heads[5] = {"PID", "CPU%", "RSS", "S", "NAME"};
     for (int col = 0; col < 5; col++) {
         GtkWidget *h = make_label(heads[col], "tablehead",
@@ -543,6 +605,9 @@ int monitor_ui_run(void) {
 
     gtk_container_add(GTK_CONTAINER(app->window), outer);
     gtk_widget_show_all(app->window);
+    /* Keep initial keyboard focus off the filter entry so Space/q/Ctrl+Q keep
+     * working as window shortcuts until the user clicks into the field. */
+    gtk_widget_set_can_focus(app->cores_area, TRUE);
     gtk_widget_grab_focus(app->cores_area);
 
     update_mesh_label(app);

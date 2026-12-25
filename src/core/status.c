@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 #ifndef MON_VERSION
-#define MON_VERSION "0.1.0"
+#define MON_VERSION "0.2.0"
 #endif
 
 static char *dup_str(const char *s) {

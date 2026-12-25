@@ -6,7 +6,7 @@
 #include <string.h>
 
 #ifndef MON_VERSION
-#define MON_VERSION "0.1.0"
+#define MON_VERSION "0.2.0"
 #endif
 
 static void format_uptime(double seconds, char *out, size_t outsz) {

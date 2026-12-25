@@ -25,10 +25,10 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
     (`field 22`) is kept with the pid so a reused pid gets no bogus delta.
     Per-process CPU is `delta_ticks / CLK_TCK / dt * 100`, capped at
     `100 * ncpu`. Names are sanitized (control bytes replaced, invalid UTF-8
-    trimmed). Candidates are sorted by CPU then RSS then pid; the top 8 are
-    returned while the true count is kept in `process_count`. The per-pid
-    table is replaced only after a complete walk; allocation failure keeps
-    the old table.
+    trimmed). Candidates are sorted by CPU then RSS then pid; the top
+    `MON_MAX_PROCS` (64) are returned while the true count is kept in
+    `process_count`. The per-pid table is replaced only after a complete
+    walk; allocation failure keeps the old table.
   All reads use the shared bounded small-file reader; every allocation is
   checked and the snapshot is a plain value struct copied by the caller.
 - **`util.c` / `util.h`** — byte/number formatting, strict UTF-8 validation
@@ -61,8 +61,9 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
   sampler state.
 - Layout: a header bar (title, Pause toggle, close), a 3×2 grid of value
   cards (CPU, Memory, Swap, Network, Uptime, Processes), two `GtkDrawingArea`
-  history graphs (CPU %, Memory %), a per-core bar strip, an 8-row process
-  grid (PID, CPU%, RSS, S, NAME), and a bottom status line for the ATLAS
+  history graphs (CPU %, Memory %), a per-core bar strip, a filter field and
+  8-row process grid (PID, CPU%, RSS, S, NAME), and a bottom status line for
+  the ATLAS
   constellation summary with a tooltip of per-node details.
 - **Sampling** — `do_sample` calls `mon_sample` once immediately when the
   window opens and then from a one-second `g_timeout_add` timer. Each success
@@ -80,6 +81,16 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
   title showing the metric and current value. The core strip divides the
   width into up to 64 bars and colours each by load (blue to red) with
   clamped percentages.
+- **Process filter** — a `GtkSearchEntry` above the table stores a bounded
+  (96-char) needle in `App.filter`; `update_cards` case-folds the needle and
+  each tracked process name with `g_utf8_casefold` (no locale-dependent
+  `strcasestr`), collects matching indices and fills the 8 visible rows.
+  `search-changed` re-renders from the cached sample without resampling;
+  `stop-search` (Esc) clears the field, re-renders and moves keyboard focus
+  to the core strip (a `can-focus` `GtkDrawingArea`). Startup focus also lands
+  there, so Space/q/Ctrl+Q remain window shortcuts until the field is
+  clicked, and `key_cb` ignores Space/q/Esc while the entry is focused (only
+  Ctrl+Q still quits from the field).
 - **Shutdown** — cancels the timer, removes `status.json`, frees the sampler
   state (process tables) and quits the GTK loop.
 
@@ -90,5 +101,5 @@ helper formatting/escaping, bounded reads and atomic writes, first-sample
 zeros, second-sample CPU/per-core/per-process/network deltas (with a new pid
 and a vanished pid), zero-interval behaviour, missing `MemAvailable`
 fallback, missing-root and NULL handling, report text/JSON, status
-write/remove, and mesh parsing for live, no-pid, dead-pid and malformed
-entries.
+write/remove, the 64-process candidate cap with RSS ordering, and mesh
+parsing for live, no-pid, dead-pid and malformed entries.

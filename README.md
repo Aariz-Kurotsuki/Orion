@@ -21,9 +21,13 @@ accounting, history graphs, JSON writer and status/mesh code are its own.
   is tracked together with its start time from `/proc/<pid>/stat`; a new
   process reusing an old pid starts from zero.
 - **Bounded work** — `/proc` reads are size-limited and NUL-checked; process
-  names are sanitized for control bytes and invalid UTF-8; only the top 8
-  processes by CPU then RSS are kept for display while the true process count
-  is reported.
+  names are sanitized for control bytes and invalid UTF-8; the top 64
+  processes by CPU then RSS are tracked while the true process count is
+  reported.
+- **Process filter** — type in the filter field to show only tracked
+  processes whose name contains the text (UTF-8 aware, case-insensitive); the
+  `PROCESSES` card shows how many match. Esc clears the filter and returns to
+  the window shortcuts.
 - **Live graphs with Cairo** — CPU and memory history (120 samples) and
   per-core bars are drawn with the tool's own renderer, no chart library.
 - **Pause and resume** — Space or the Pause button freezes sampling, keeps the
@@ -73,8 +77,12 @@ state).
 
 ### Window controls
 
+- **Filter processes** — click the filter field and type to narrow the table;
+  **Esc** clears it and moves focus back to the window (typing `q` or Space in
+  the field edits the filter instead of pausing or closing).
 - **Pause / Resume** button or **Space** freezes and resumes sampling.
-- **q**, **Ctrl+Q** or **Esc** closes the window.
+- **q**, **Ctrl+Q** or **Esc** closes the window (when the filter is not
+  focused).
 - The bottom status line shows the sibling ATLAS constellation summary when
   other nodes are present; hover it for per-node details (path, branch, theme,
   version, indexed files, scan state).
@@ -92,7 +100,7 @@ is written atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else
 `~/.cache`):
 
 ```json
-{"node":"atlas-monitor","contract":1,"version":"0.1.0","present":true,"pid":1234,
+{"node":"atlas-monitor","contract":1,"version":"0.2.0","present":true,"pid":1234,
  "updated":1700000000,"state":"live","cpu":12.50,"ncpu":4,"mem_pct":31.80,
  "mem_used_kb":2535800,"mem_total_kb":7972040,"swap_pct":18.60,"load":1.54,
  "load1":1.66,"load2":1.69,"procs":213,"running":5,"uptime":121133.50,
@@ -116,7 +124,7 @@ atlas-monitor --status --json   # {"node":"atlas-monitor","contract":1,...,"pres
 atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
 ```
 
-## Limitations in 0.1.0
+## Limitations in 0.2.0
 
 - Linux `/proc` only; there is no support for other operating systems or
   non-procfs mounts beyond pointing `ATLAS_MONITOR_PROC` at a proc-shaped
@@ -126,8 +134,10 @@ atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
   (9 fields) are skipped.
 - CPU percentages are relative to the sampling interval (roughly one second);
   short-lived processes can be missed between samples.
-- Process list is top 8 only; there is no search, sort column, signal sending
-  or detailed process view, and no disk I/O or temperature sensors yet.
+- The process table shows 8 rows from the top 64 candidates tracked per
+  sample; the filter only searches those candidates. There is no sort column,
+  signal sending or detailed process view, and no disk I/O or temperature
+  sensors yet.
 - Memory follows `MemAvailable` when present (falling back to
   free+buffers+cached); cgroup/container limits are not considered.
 - History holds 120 samples per graph and is not persisted between runs.
@@ -141,5 +151,5 @@ formatting and UTF-8/JSON helpers, bounded reads and atomic writes, a fake
 proc root covering CPU/per-core/per-process deltas, load average, uptime,
 memory and swap fallbacks, `/proc/net/dev` non-loopback sums and rates, zero
 interval handling, missing-proc failure, report text/JSON, status
-path/write/remove, and mesh parsing with present/no-pid/dead-pid/malformed
-nodes.
+path/write/remove, capped process candidates, and mesh parsing with
+present/no-pid/dead-pid/malformed nodes.

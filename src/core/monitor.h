@@ -9,7 +9,8 @@
  * between calls, and returns a small immutable snapshot. */
 
 #define MON_MAX_CPUS 64
-#define MON_MAX_PROCS 8
+/* Keep enough candidates for the UI filter to search beyond the visible rows. */
+#define MON_MAX_PROCS 64
 
 typedef struct {
     long pid;
