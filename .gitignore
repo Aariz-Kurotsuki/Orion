@@ -1,0 +1,4 @@
+/atlas-monitor
+/tests/test_core
+*.o
+*.core

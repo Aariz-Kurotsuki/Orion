@@ -1,0 +1,132 @@
+# ATLAS Monitor
+
+A small, fast system monitor for the ATLAS desktop, written from scratch in
+C99 with only GTK3, Cairo and Pango for the window.
+
+![ATLAS Monitor showing CPU, memory, swap, network, per-core load, history graphs, top processes and the ATLAS constellation line](docs/atlas-monitor.png)
+
+ATLAS Monitor does not call `top`, `free`, `ps`, `vnstat` or any desktop
+monitor library. The `/proc` parser, rate calculator, per-process CPU
+accounting, history graphs, JSON writer and status/mesh code are its own.
+
+## What makes it different
+
+- **Own `/proc` sampler, no daemon** — one event-driven window (or a one-shot
+  CLI sample). Nothing is polled when the window is closed and no helper
+  process is started.
+- **Honest rates** — CPU, per-core, per-process and network rates are computed
+  from counter deltas between samples, so the first sample shows zeros instead
+  of a made-up spike. A zero-length interval yields zero rates.
+- **Per-process accounting that survives pid reuse** — each process's CPU time
+  is tracked together with its start time from `/proc/<pid>/stat`; a new
+  process reusing an old pid starts from zero.
+- **Bounded work** — `/proc` reads are size-limited and NUL-checked; process
+  names are sanitized for control bytes and invalid UTF-8; only the top 8
+  processes by CPU then RSS are kept for display while the true process count
+  is reported.
+- **Live graphs with Cairo** — CPU and memory history (120 samples) and
+  per-core bars are drawn with the tool's own renderer, no chart library.
+- **Pause and resume** — Space or the Pause button freezes sampling, keeps the
+  last reading on screen, and publishes `state:"paused"`; resume samples
+  immediately, averaging rates over the whole paused gap.
+- **Constellation-aware** — publishes a contract-v1 `status.json`, shows
+  sibling ATLAS nodes (Terminal, ATEX, AT-Find, Edit, Disk) passively from
+  their status files, and has `--status`/`--mesh` CLI views.
+- **Safe by default** — validated JSON output (invalid UTF-8 escaped), bounded
+  reads of sibling status files, atomic state writes, and dead pids or
+  malformed status files fail closed.
+
+## Build and run
+
+Needs a C99 compiler, `make`, `pkg-config` and GTK3 development headers
+(`gtk+-3.0`). Without GTK3 the CLI still builds and `--ui` reports that the
+window is unavailable.
+
+```sh
+make                  # builds ./atlas-monitor
+make test             # core self-tests, no display or GTK needed
+./atlas-monitor --help
+./atlas-monitor --ui
+sudo make install     # /usr/local/bin/atlas-monitor, desktop entry and icon
+```
+
+## Usage
+
+```sh
+atlas-monitor                      # one text snapshot
+atlas-monitor --json | jq .        # one snapshot as JSON
+atlas-monitor --ui                 # live window
+atlas-monitor --status --json      # published contract-v1 status
+atlas-monitor --mesh               # sibling ATLAS nodes (text)
+atlas-monitor --mesh --json        # sibling ATLAS nodes (JSON)
+```
+
+Options: `--ui`, `--json`, `--status [--json]`, `--mesh [--json]`,
+`--version`, `--help`.
+
+The text snapshot prints CPU (total, cores, load average), memory, swap,
+network rates and totals, uptime, process count and the top processes by CPU
+then RSS. The JSON snapshot has `node`, `contract`, `version`, `present`,
+`cpu`, `ncpu`, `per_cpu`, `load`, `uptime`, `procs`, `running`,
+`process_count`, `mem_*`, `swap_*`, `net_*` and `top` (pid, name, cpu, rss_kb,
+state).
+
+### Window controls
+
+- **Pause / Resume** button or **Space** freezes and resumes sampling.
+- **q**, **Ctrl+Q** or **Esc** closes the window.
+- The bottom status line shows the sibling ATLAS constellation summary when
+  other nodes are present; hover it for per-node details (path, branch, theme,
+  version, indexed files, scan state).
+
+Sampling happens once per second from a GLib timer on the main loop; the read
+is small and there is no worker thread. `focus-in` refreshes the passive mesh
+line, and the mesh is read only at startup, on focus, and on pause/resume.
+
+### Status and constellation mesh
+
+While the window is open, `<cache>/atlas-monitor/status.json` is written
+atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else `~/.cache`):
+
+```json
+{"node":"atlas-monitor","contract":1,"version":"0.1.0","present":true,"pid":1234,
+ "updated":1700000000,"state":"live","cpu":12.50,"ncpu":4,"mem_pct":31.80,
+ "mem_used_kb":2535800,"mem_total_kb":7972040,"swap_pct":18.60,"load":1.54,
+ "load1":1.66,"load2":1.69,"procs":213,"running":5,"uptime":121133.50,
+ "net_rx_rate":1788.50,"net_tx_rate":4553.20}
+```
+
+`state` is `live` while sampling and `paused` while paused. The file is
+removed on exit, and `--status --json` prints it (or a `present:false`
+object). `--mesh` reads sibling status files for ATLAS Terminal, ATEX,
+AT-Find, ATLAS Edit and ATLAS Disk at startup/focus only — dead pids,
+malformed JSON and wrong node ids fail closed; AT-Find is allowed to have no
+pid.
+
+## Limitations in 0.1.0
+
+- Linux `/proc` only; there is no support for other operating systems or
+  non-procfs mounts beyond pointing `ATLAS_MONITOR_PROC` at a proc-shaped
+  directory (used by the tests).
+- Network totals sum all non-loopback interfaces from `/proc/net/dev`; there
+  is no per-interface selection, and interfaces without `rx_bytes`/`tx_bytes`
+  (9 fields) are skipped.
+- CPU percentages are relative to the sampling interval (roughly one second);
+  short-lived processes can be missed between samples.
+- Process list is top 8 only; there is no search, sort column, signal sending
+  or detailed process view, and no disk I/O or temperature sensors yet.
+- Memory follows `MemAvailable` when present (falling back to
+  free+buffers+cached); cgroup/container limits are not considered.
+- History holds 120 samples per graph and is not persisted between runs.
+- Sampling runs on the GTK main loop; a very slow `/proc` (for example a
+  network-mounted fake root) would make the UI stutter.
+
+## Tests
+
+`make test` builds and runs the core self-tests without a display or GTK:
+formatting and UTF-8/JSON helpers, bounded reads and atomic writes, a fake
+proc root covering CPU/per-core/per-process deltas, load average, uptime,
+memory and swap fallbacks, `/proc/net/dev` non-loopback sums and rates, zero
+interval handling, missing-proc failure, report text/JSON, status
+path/write/remove, and mesh parsing with present/no-pid/dead-pid/malformed
+nodes.
