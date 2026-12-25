@@ -17,12 +17,13 @@ CORE_SRC := src/core/monitor.c src/core/util.c src/core/json.c \
 CORE_HDR := $(wildcard src/core/*.h)
 GTK_CFLAGS := $(shell $(PKG_CONFIG) --cflags gtk+-3.0 2>/dev/null)
 GTK_LIBS := $(shell $(PKG_CONFIG) --libs gtk+-3.0 2>/dev/null)
+X11_LIBS := $(shell $(PKG_CONFIG) --libs x11 2>/dev/null)
 HAVE_GTK := $(shell $(PKG_CONFIG) --exists gtk+-3.0 2>/dev/null && echo 1)
 
 ifneq ($(HAVE_GTK),)
 UI_SRC := src/ui/monitor_ui.c
 UI_CFLAGS := $(GTK_CFLAGS)
-UI_LIBS := $(GTK_LIBS) -lm
+UI_LIBS := $(GTK_LIBS) $(X11_LIBS) -lm
 else
 UI_SRC := src/ui/monitor_ui_stub.c
 UI_CFLAGS :=

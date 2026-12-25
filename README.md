@@ -30,12 +30,16 @@ per-process CPU accounting, history graphs, JSON writer and status/mesh code.
   pill, centered search or page pill, Pause) and a sidebar with *Processes*,
   *Performance*, live activity, ATLAS mesh and a **Settings** button at the
   bottom. Pages slide between *Processes* and *Performance*.
-- **Frosted glass header and sidebar** — when the desktop has a compositing
-  manager and an RGBA visual, the window is RGBA and the top bar/sidebar are
-  translucent (with the main cards lightly so), so the desktop and any
-  compositor blur rule (KWin, Hyprland, swayfx, picom blur, etc.) show
-  through. Without a compositor, or with `ATLAS_MONITOR_OPAQUE=1`, the UI
-  stays fully opaque so nothing renders as black holes.
+- **Frosted glass header and sidebar only** — when the desktop has a
+  compositing manager and an RGBA visual, the window is RGBA and **only** the
+  top bar and the sidebar become translucent, with independent transparency
+  (0–80%) and blur toggles in Preferences (default 30% + blur). The process
+  and performance content stays fully opaque on its own background, so the
+  desktop never shows through the data area. Orion also sets the X11
+  `_KDE_NET_WM_BLUR_BEHIND_REGION` hint to those two rectangles for
+  compositors that honour it (KWin, Hyprland, picom blur, etc.). Without a
+  compositor, or with `ATLAS_MONITOR_OPAQUE=1`, everything stays opaque and
+  no blur hint is set.
 - **Monochrome main themes with accent fades** — the main canvas is always
   pure black or white: **Black**, **White**, plus **Black · Blue / Gold /
   Rose** and **White · Blue / Gold / Rose**. Accent variants only tint the
@@ -63,7 +67,8 @@ per-process CPU accounting, history graphs, JSON writer and status/mesh code.
   the arrow keys to switch resource.
 - **Preferences** — the **Settings** button at the bottom of the sidebar opens
   a popover to change the refresh rate (0.5/1/2/5 s), theme (the eight
-  Black/White and Blue/Gold/Rose variants) and per-core panel visibility.
+  Black/White and Blue/Gold/Rose variants), per-core panel visibility, and
+  header/sidebar transparency (0–80%) plus blur behind each panel.
   Preferences are validated and saved to
   `$XDG_CONFIG_HOME/atlas-monitor/monitor.conf` (else
   `~/.config/atlas-monitor/monitor.conf`); sorting choices are saved too.
@@ -117,7 +122,8 @@ state).
 - **Pages** — click *Processes* or *Performance* in the sidebar. **Esc** on
   the Performance page returns to Processes.
 - **Settings** — the button at the bottom of the sidebar opens the
-  Preferences popover (refresh rate, theme, per-core panel).
+  Preferences popover (refresh rate, theme, per-core panel, header/sidebar
+  transparency and blur).
 - **Filter processes** — start typing anywhere in the window (or click the
   search field or press **Ctrl+F**) to narrow the table by name, PID or
   command line; **Esc** clears it and returns focus to the window (typing
@@ -204,8 +210,9 @@ atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
 - Process icons are matched by name (with built-in aliases) against the
   installed icon theme; unknown processes show a neutral initial tile.
 - Backdrop blur is done by the desktop compositor, not by Orion: Orion
-  only provides the translucent RGBA window, so the glass look depends on the
-  compositor's blur setting. Without a compositor the window is opaque.
+  draws translucent header/sidebar pixels and sets the blur-region hint, so
+  the actual blur depends on the compositor's blur support. Without a
+  compositor the panels stay opaque. The content area is always opaque.
 - Memory follows `MemAvailable` when present (falling back to
   free+buffers+cached); cgroup/container limits are not considered.
 - History holds 120 samples per graph and is not persisted between runs.

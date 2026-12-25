@@ -76,17 +76,23 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
   applied first; changes are saved with `g_file_set_contents` after
   `g_mkdir_with_parents`. The **Settings** button at the bottom of the
   sidebar pops a GtkPopover (anchored to the button via
-  `gtk_popover_set_relative_to`) with refresh rate, theme and per-core
-  visibility controls; the timer is restarted on a rate change and the CSS
+  `gtk_popover_set_relative_to`) with refresh rate, theme, per-core
+  visibility, and separate header/sidebar transparency sliders (0–80%) and
+  blur checkboxes; the timer is restarted on a rate change and the CSS
   provider reloaded plus theme icons retinted on a theme change.
-- **Glass** — at startup `monitor_ui_run` checks
+- **Glass (header + sidebar only)** — at startup `monitor_ui_run` checks
   `gdk_screen_is_composited()` and `gdk_screen_get_rgba_visual()`; if both
   exist (and `ATLAS_MONITOR_OPAQUE` is not `1`), the window gets the RGBA
-  visual and `app_paintable`, and `apply_theme_css` emits translucent window
-  (`0.80`), header (`0.58→0.44` gradient) and sidebar (`0.42→0.35` gradient)
-  colors; Cairo cards drop slightly to `0.90`. Without a compositor the same
-  colors are emitted fully opaque. Backdrop blur is left to the compositor's
-  blur rule; Monitor never captures the screen.
+  visual and `app_paintable` (`app->glass`). `apply_theme_css` then makes
+  the window background fully transparent, emits translucent colors for the
+  header (`prefs.header_transparency`) and sidebar
+  (`prefs.sidebar_transparency`) only, and paints the `.mon-content` stack
+  with a fully opaque theme background; Cairo cards are always opaque. Without
+  a compositor, or with 0% transparency, the window and panels stay opaque.
+  `mon_update_blur_region` sets `_KDE_NET_WM_BLUR_BEHIND_REGION` with the
+  header and sidebar rectangles (on window resize and preference changes)
+  when the matching blur toggle is on; unsupported compositors ignore it.
+  Monitor never captures the screen.
 - **Layout** — a custom `GtkHeaderBar` (`mon-header`) with a Cairo-drawn
   ATLAS logo, brand label, LIVE/PAUSED pill, a `GtkStack` custom title that
   swaps between the process search entry and a PERFORMANCE pill, and a Pause
