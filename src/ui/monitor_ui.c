@@ -1133,8 +1133,10 @@ static void rebuild_matches(App *app) {
     app->sel_row = found;
     if (found >= 0)
         app->selected_pid = s->top[app->rows[found].top_idx].pid;
+    /* Keep the user's scroll position across refreshes; sorting changes rows,
+     * so forcing the selected row into view here would snap back to the top
+     * on every tick. Selection-driven scrolling happens in select_row_at(). */
     clamp_scroll(app);
-    ensure_selected_visible(app);
     update_detail(app);
 }
 
