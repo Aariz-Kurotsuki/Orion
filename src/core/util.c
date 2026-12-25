@@ -265,8 +265,8 @@ int mon_mkdir_p(const char *path, int mode) {
     return 0;
 }
 
-int mon_write_atomic(const char *path, const char *data, size_t len,
-                      char *err, size_t errsz) {
+static int write_atomic_impl(const char *path, const char *data, size_t len,
+                             char *err, size_t errsz, bool sync) {
     if (err && errsz) err[0] = '\0';
     if (!path || !path[0] || (!data && len > 0)) {
         if (err && errsz) snprintf(err, errsz, "invalid arguments");
@@ -353,7 +353,7 @@ int mon_write_atomic(const char *path, const char *data, size_t len,
         if (err && errsz) snprintf(err, errsz, "%s: %s", path, strerror(werr));
         return -1;
     }
-    if (fsync(fd) != 0) {
+    if (sync && fsync(fd) != 0) {
         int e = errno;
         close(fd);
         unlink(tmp);
@@ -377,4 +377,14 @@ int mon_write_atomic(const char *path, const char *data, size_t len,
     }
     free(tmp);
     return 0;
+}
+
+int mon_write_atomic(const char *path, const char *data, size_t len,
+                     char *err, size_t errsz) {
+    return write_atomic_impl(path, data, len, err, errsz, true);
+}
+
+int mon_write_atomic_nosync(const char *path, const char *data, size_t len,
+                            char *err, size_t errsz) {
+    return write_atomic_impl(path, data, len, err, errsz, false);
 }

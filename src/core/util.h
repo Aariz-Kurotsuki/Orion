@@ -23,5 +23,9 @@ int mon_read_small_file(const char *path, size_t max, char **out,
 int mon_mkdir_p(const char *path, int mode);
 int mon_write_atomic(const char *path, const char *data, size_t len,
                       char *err, size_t errsz);
+/* Same atomic temp+rename write without fsync, for cache-style status files
+ * refreshed frequently where durability across a crash is not required. */
+int mon_write_atomic_nosync(const char *path, const char *data, size_t len,
+                            char *err, size_t errsz);
 
 #endif

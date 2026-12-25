@@ -3,11 +3,11 @@
 A small, fast system monitor for the ATLAS desktop, written from scratch in
 C99 with only GTK3, Cairo and Pango for the window.
 
-![ATLAS Monitor 0.4.0 Processes page in the Black · Blue theme: custom ATLAS header bar, sidebar with Settings, icon-bearing process table with heat cells and End task bar](docs/atlas-monitor.png)
+![ATLAS Monitor 0.5.0 Processes page in the Black · Blue theme: custom ATLAS header bar, sidebar with Settings, icon-bearing process table with heat cells and End task bar](docs/atlas-monitor.png)
 
-![ATLAS Monitor 0.4.0 Performance page: resource tiles with icons and sparklines, large utilization graph, stat tiles and per-core grid](docs/atlas-monitor-performance.png)
+![ATLAS Monitor 0.5.0 Performance page: resource tiles with icons and sparklines, large utilization graph, stat tiles and per-core grid](docs/atlas-monitor-performance.png)
 
-![ATLAS Monitor 0.4.0 Processes page in the White · Blue theme](docs/atlas-monitor-white.png)
+![ATLAS Monitor 0.5.0 Processes page in the White · Blue theme](docs/atlas-monitor-white.png)
 
 ATLAS Monitor does not call `top`, `free`, `ps`, `vnstat` or any desktop
 monitor library. The `/proc` parser, rate calculator, per-process CPU
@@ -121,12 +121,13 @@ state).
   the Performance page returns to Processes.
 - **Settings** — the button at the bottom of the sidebar opens the
   Preferences popover (refresh rate, theme, per-core panel).
-- **Filter processes** — click the search field in the top bar, press **F**
-  or **/** to focus it and type to narrow the table by name, PID or command
-  line; **Esc** clears it and returns focus to the window (typing `q` or
-  Space in the field edits the filter instead of pausing or closing).
+- **Filter processes** — start typing anywhere in the window (or click the
+  search field or press **Ctrl+F**) to narrow the table by name, PID or
+  command line; **Esc** clears it and returns focus to the window (typing
+  while the field is focused edits the filter instead of triggering
+  shortcuts).
 - **Sort processes** — click a column header to sort by Name, PID, Status,
-  CPU % or Memory; click again to reverse. **S** cycles the sort columns.
+  CPU % or Memory; click again to reverse.
 - **Groups** — click *Apps* or *Background & system* to collapse/expand it;
   counts include the processes currently matching the filter.
 - **Select/inspect** — click a row or use **Up/Down/PageUp/PageDown/Home/End**;
@@ -137,8 +138,8 @@ state).
   toggles pause from either page.
 - **Pause / Resume** button or **Space** freezes and resumes sampling; the
   top-bar pill shows `LIVE` or `PAUSED`.
-- **q**, **Ctrl+Q** or closing the window quits; **Ctrl+F** jumps to the
-  search field.
+- **Ctrl+Q** or closing the window quits; **Ctrl+F** jumps to the search
+  field.
 - The sidebar shows activity figures and the sibling ATLAS constellation
   summary; hover the mesh label for per-node details (path, branch, theme,
   version, indexed files, scan state).
@@ -157,7 +158,7 @@ is written atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else
 `~/.cache`):
 
 ```json
-{"node":"atlas-monitor","contract":1,"version":"0.4.0","present":true,"pid":1234,
+{"node":"atlas-monitor","contract":1,"version":"0.5.0","present":true,"pid":1234,
  "updated":1700000000,"state":"live","cpu":12.50,"ncpu":4,"mem_pct":31.80,
  "mem_used_kb":2535800,"mem_total_kb":7972040,"swap_pct":18.60,"load":1.54,
  "load1":1.66,"load2":1.69,"procs":213,"running":5,"uptime":121133.50,
@@ -181,7 +182,7 @@ atlas-monitor --status --json   # {"node":"atlas-monitor","contract":1,...,"pres
 atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
 ```
 
-## Limitations in 0.4.0
+## Limitations in 0.5.0
 
 - Linux `/proc` only; there is no support for other operating systems or
   non-procfs mounts beyond pointing `ATLAS_MONITOR_PROC` at a proc-shaped
@@ -205,7 +206,6 @@ atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
 - Backdrop blur is done by the desktop compositor, not by Monitor: Monitor
   only provides the translucent RGBA window, so the glass look depends on the
   compositor's blur setting. Without a compositor the window is opaque.
-- Hover/motion tracking redraws the drawing areas on pointer movement.
 - Memory follows `MemAvailable` when present (falling back to
   free+buffers+cached); cgroup/container limits are not considered.
 - History holds 120 samples per graph and is not persisted between runs.

@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 #ifndef MON_VERSION
-#define MON_VERSION "0.4.0"
+#define MON_VERSION "0.5.0"
 #endif
 
 static char *dup_str(const char *s) {
@@ -103,7 +103,7 @@ int mon_status_write(const MonSample *sample, const char *state) {
         free(path);
         return -1;
     }
-    int rc = mon_write_atomic(path, buf, len, NULL, 0);
+    int rc = mon_write_atomic_nosync(path, buf, len, NULL, 0);
     free(buf);
     free(path);
     return rc;

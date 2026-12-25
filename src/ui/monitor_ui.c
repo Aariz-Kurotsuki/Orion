@@ -1,7 +1,7 @@
 #include "ui/monitor_ui.h"
 
 #ifndef MON_VERSION
-#define MON_VERSION "0.4.0"
+#define MON_VERSION "0.5.0"
 #endif
 
 #include "core/mesh.h"
@@ -137,6 +137,7 @@ struct App {
     bool paused;
     guint timer_id;
     guint resample_id;
+    guint first_id;
     guint sample_count;
     bool destroyed;
 
@@ -225,14 +226,67 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h,
     cairo_close_path(cr);
 }
 
+/* Text rendering is the hot path of every redraw, so a single PangoLayout is
+ * reused per Cairo target and the handful of font descriptions are cached
+ * instead of being parsed for every string. This keeps refreshes and hover
+ * redraws cheap. */
+#define TEXT_FONT_CACHE 24
+static PangoLayout *g_text_layout = NULL;
+static cairo_t *g_text_layout_cr = NULL;
+static PangoFontDescription *g_text_fonts[TEXT_FONT_CACHE];
+static char g_text_font_names[TEXT_FONT_CACHE][32];
+static int g_text_font_count = 0;
+
+static void text_render_begin(cairo_t *cr) {
+    if (g_text_layout && g_text_layout_cr == cr) return;
+    if (g_text_layout) {
+        g_object_unref(g_text_layout);
+        g_text_layout = NULL;
+    }
+    g_text_layout = pango_cairo_create_layout(cr);
+    g_text_layout_cr = cr;
+}
+
+static PangoLayout *text_layout_for(cairo_t *cr, const char *font) {
+    if (!g_text_layout || g_text_layout_cr != cr) {
+        if (g_text_layout) {
+            g_object_unref(g_text_layout);
+            g_text_layout = NULL;
+        }
+        g_text_layout = pango_cairo_create_layout(cr);
+        g_text_layout_cr = cr;
+    }
+    PangoFontDescription *fd = NULL;
+    for (int i = 0; i < g_text_font_count; i++) {
+        if (strcmp(g_text_font_names[i], font) == 0) {
+            fd = g_text_fonts[i];
+            break;
+        }
+    }
+    if (!fd) {
+        fd = pango_font_description_from_string(font);
+        if (g_text_font_count < TEXT_FONT_CACHE) {
+            g_text_fonts[g_text_font_count] = fd;
+            g_strlcpy(g_text_font_names[g_text_font_count], font, 32);
+            g_text_font_count++;
+        } else {
+            /* Cache full: Pango copies the description, so apply and free. */
+            pango_layout_set_font_description(g_text_layout, fd);
+            pango_font_description_free(fd);
+            return g_text_layout;
+        }
+    }
+    pango_layout_set_font_description(g_text_layout, fd);
+    return g_text_layout;
+}
+
 static void draw_text(cairo_t *cr, double x, double y, const char *font,
                       const char *color, double alpha, const char *text,
                       bool right_align) {
     if (!text || !text[0]) return;
-    PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *fd = pango_font_description_from_string(font);
-    pango_layout_set_font_description(layout, fd);
-    pango_font_description_free(fd);
+    PangoLayout *layout = text_layout_for(cr, font);
+    pango_layout_set_width(layout, -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_text(layout, text, -1);
     if (right_align) {
         int tw = 0, th = 0;
@@ -242,52 +296,43 @@ static void draw_text(cairo_t *cr, double x, double y, const char *font,
     set_color(cr, color, alpha);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
-    g_object_unref(layout);
 }
 
 static void draw_text_ellipsized(cairo_t *cr, double x, double y, double maxw,
                                  const char *font, const char *color,
                                  double alpha, const char *text) {
     if (!text || !text[0] || maxw < 8) return;
-    PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *fd = pango_font_description_from_string(font);
-    pango_layout_set_font_description(layout, fd);
-    pango_font_description_free(fd);
+    PangoLayout *layout = text_layout_for(cr, font);
     pango_layout_set_width(layout, (int)(maxw * PANGO_SCALE));
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
     pango_layout_set_text(layout, text, -1);
     set_color(cr, color, alpha);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
-    g_object_unref(layout);
 }
 
 static void draw_text_centered(cairo_t *cr, double x, double y, double w,
                                double h, const char *font, const char *color,
                                double alpha, const char *text) {
     if (!text || !text[0]) return;
-    PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *fd = pango_font_description_from_string(font);
-    pango_layout_set_font_description(layout, fd);
-    pango_font_description_free(fd);
+    PangoLayout *layout = text_layout_for(cr, font);
+    pango_layout_set_width(layout, -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_text(layout, text, -1);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
     set_color(cr, color, alpha);
     cairo_move_to(cr, x + (w - tw) / 2.0, y + (h - th) / 2.0);
     pango_cairo_show_layout(cr, layout);
-    g_object_unref(layout);
 }
 
 static double text_width(cairo_t *cr, const char *font, const char *text) {
-    PangoLayout *layout = pango_cairo_create_layout(cr);
-    PangoFontDescription *fd = pango_font_description_from_string(font);
-    pango_layout_set_font_description(layout, fd);
-    pango_font_description_free(fd);
+    PangoLayout *layout = text_layout_for(cr, font);
+    pango_layout_set_width(layout, -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_text(layout, text ? text : "", -1);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
-    g_object_unref(layout);
     return (double)tw;
 }
 
@@ -843,7 +888,7 @@ static void update_detail(App *app) {
     } else {
         gtk_label_set_text(GTK_LABEL(app->detail_label),
                            app->filter[0]
-                               ? "No tracked processes match this filter."
+                               ? "Press Esc to clear the filter."
                                : "No processes tracked.");
         if (app->end_btn) gtk_widget_set_sensitive(app->end_btn, FALSE);
     }
@@ -1014,15 +1059,6 @@ static void toggle_group(App *app, int kind) {
     gtk_widget_queue_draw(app->proc_area);
 }
 
-static void cycle_sort(App *app) {
-    app->prefs.sort_key = (app->prefs.sort_key + 1) % SORT_COUNT;
-    app->prefs.sort_desc =
-        app->prefs.sort_key == SORT_CPU || app->prefs.sort_key == SORT_MEM;
-    prefs_save(&app->prefs);
-    if (app->have_sample) rebuild_matches(app);
-    gtk_widget_queue_draw(app->proc_area);
-}
-
 static void do_sample(App *app);
 
 static gboolean resample_cb(gpointer data) {
@@ -1180,6 +1216,7 @@ static void draw_scrollbar(App *app, cairo_t *cr, int W) {
 
 static gboolean draw_proc_cb(GtkWidget *w, cairo_t *cr, gpointer data) {
     App *app = data;
+    text_render_begin(cr);
     const UiTheme *t = app->theme;
     int W = gtk_widget_get_allocated_width(w);
     int H = gtk_widget_get_allocated_height(w);
@@ -1274,12 +1311,17 @@ static gboolean draw_proc_cb(GtkWidget *w, cairo_t *cr, gpointer data) {
     if (mem_w < 20.0) mem_w = 20.0;
     if (cpu_w < 20.0) cpu_w = 20.0;
 
+    double clip_x1, clip_y1, clip_x2, clip_y2;
+    cairo_clip_extents(cr, &clip_x1, &clip_y1, &clip_x2, &clip_y2);
+    (void)clip_x1;
+    (void)clip_x2;
     for (int r = 0; r < app->nrows; r++) {
         const ProcRow *row = &app->rows[r];
         double rh = row_height(row->kind);
         double sy = content_top + local_y - app->scroll_px;
         local_y += rh;
         if (sy + rh < content_top || sy > (double)H) continue;
+        if (sy + rh < clip_y1 - 2.0 || sy > clip_y2 + 2.0) continue;
 
         if (row->kind == ROW_GROUP_APPS || row->kind == ROW_GROUP_BG) {
             bool apps = row->kind == ROW_GROUP_APPS;
@@ -1399,6 +1441,26 @@ static gboolean draw_proc_cb(GtkWidget *w, cairo_t *cr, gpointer data) {
     return FALSE;
 }
 
+/* Queue a redraw for just one table row (or the header strip) so hover
+ * tracking never repaints the whole process list. */
+static void invalidate_proc_row(App *app, int row) {
+    if (!app->proc_area) return;
+    int W = gtk_widget_get_allocated_width(app->proc_area);
+    if (row < 0 || row >= app->nrows) {
+        gtk_widget_queue_draw_area(app->proc_area, 0, 0, W, (int)PROC_HEADER_H);
+        return;
+    }
+    double content_top = PROC_HEADER_H + 1.0;
+    double y = PROC_PAD_TOP;
+    for (int r = 0; r < row; r++) y += row_height(app->rows[r].kind);
+    double sy = content_top + y - app->scroll_px;
+    int top = (int)floor(sy) - 2;
+    int bottom = (int)ceil(sy + row_height(app->rows[row].kind)) + 2;
+    if (bottom < (int)PROC_HEADER_H) return;
+    if (top < (int)PROC_HEADER_H) top = (int)PROC_HEADER_H;
+    gtk_widget_queue_draw_area(app->proc_area, 0, top, W, bottom - top);
+}
+
 static bool row_at_y(App *app, double py, int *row_out) {
     double content_top = PROC_HEADER_H + 1.0;
     double target = py - content_top + app->scroll_px;
@@ -1498,11 +1560,13 @@ static gboolean proc_motion_cb(GtkWidget *w, GdkEventMotion *ev, gpointer data) 
     }
     bool hand = hcol >= 0 ||
                 (hrow >= 0 && app->rows[hrow].kind != ROW_PROC);
-    if (hrow != app->hover_row || hcol != app->hover_col) {
+    if (hrow != app->hover_row) {
+        int old_row = app->hover_row;
         app->hover_row = hrow;
-        app->hover_col = hcol;
-        gtk_widget_queue_draw(w);
+        if (old_row >= 0) invalidate_proc_row(app, old_row);
+        if (hrow >= 0) invalidate_proc_row(app, hrow);
     }
+    app->hover_col = hcol;
     set_widget_cursor(w, hand);
     return FALSE;
 }
@@ -1511,11 +1575,11 @@ static gboolean proc_leave_cb(GtkWidget *w, GdkEventCrossing *ev,
                               gpointer data) {
     (void)ev;
     App *app = data;
-    if (app->hover_row != -1 || app->hover_col != -1) {
+    if (app->hover_row != -1) {
+        invalidate_proc_row(app, app->hover_row);
         app->hover_row = -1;
-        app->hover_col = -1;
-        gtk_widget_queue_draw(w);
     }
+    app->hover_col = -1;
     set_widget_cursor(w, false);
     return FALSE;
 }
@@ -1957,6 +2021,7 @@ static void draw_perf_details(App *app, cairo_t *cr, int res, double x,
 
 static gboolean draw_perf_cb(GtkWidget *w, cairo_t *cr, gpointer data) {
     App *app = data;
+    text_render_begin(cr);
     const UiTheme *t = app->theme;
     const MonSample *s = &app->sample;
     int W = gtk_widget_get_allocated_width(w);
@@ -2268,6 +2333,9 @@ static void update_status_label(App *app) {
         snprintf(buf, sizeof buf, "Sample failed: %s", app->last_error);
     } else if (app->paused) {
         snprintf(buf, sizeof buf, "Paused — press Space to resume.");
+    } else if (app->filter[0] && app->have_sample) {
+        snprintf(buf, sizeof buf, "Filter: %d of %d tracked processes match.",
+                 app->nmatches, app->sample.ntop);
     } else {
         snprintf(buf, sizeof buf, "Sampling /proc every %d ms.", 
                  app->prefs.refresh_ms);
@@ -2309,6 +2377,18 @@ static void do_sample(App *app) {
     gtk_widget_queue_draw(app->perf_area);
     mon_status_write(&app->sample, app->paused ? "paused" : "live");
     if (app->sample_count % 5 == 0) update_mesh_label(app);
+}
+
+static void start_timer(App *app);
+
+static gboolean first_tick_cb(gpointer data) {
+    App *app = data;
+    app->first_id = 0;
+    if (app->destroyed) return G_SOURCE_REMOVE;
+    update_mesh_label(app);
+    do_sample(app);
+    if (!app->paused) start_timer(app);
+    return G_SOURCE_REMOVE;
 }
 
 static gboolean timer_cb(gpointer data) {
@@ -2463,8 +2543,8 @@ static GtkWidget *build_prefs_popover(App *app) {
     gtk_box_pack_start(GTK_BOX(box), app->cores_check, FALSE, FALSE, 4);
 
     GtkWidget *hint = make_label(
-        "Click any column header to sort. Shortcuts: F search, S sort, "
-        "Space pause, Delete end task, Q quit.",
+        "Type to search processes by name, PID or command line. "
+        "Shortcuts: Ctrl+F search, Space pause, Delete end task, Ctrl+Q quit.",
         "mon-pref-dim", 0.0f);
     gtk_label_set_line_wrap(GTK_LABEL(hint), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(hint), 30);
@@ -2482,6 +2562,7 @@ static void filter_changed(GtkSearchEntry *entry, gpointer data) {
     g_strlcpy(app->filter, text ? text : "", sizeof app->filter);
     if (app->have_sample) rebuild_matches(app);
     update_detail(app);
+    update_status_label(app);
     gtk_widget_queue_draw(app->proc_area);
 }
 
@@ -2493,6 +2574,7 @@ static void clear_filter(App *app) {
     app->filter[0] = '\0';
     if (app->have_sample) rebuild_matches(app);
     update_detail(app);
+    update_status_label(app);
     gtk_widget_queue_draw(app->proc_area);
 }
 
@@ -2542,6 +2624,25 @@ static void select_resource(App *app, int delta) {
     gtk_widget_queue_draw(app->perf_area);
 }
 
+/* Focus the search field and feed it the first typed character, so typing
+ * anywhere on the process list filters immediately (Task-Manager style). */
+static void type_into_search(App *app, const char *text) {
+    if (!app->search_entry || !text || !text[0]) return;
+    gtk_widget_grab_focus(app->search_entry);
+    GtkEditable *e = GTK_EDITABLE(app->search_entry);
+    int pos = (int)strlen(gtk_entry_get_text(GTK_ENTRY(e)));
+    gtk_editable_insert_text(e, text, -1, &pos);
+    gtk_editable_set_position(e, -1);
+}
+
+static bool is_search_char(const GdkEventKey *ev) {
+    if (!ev || !ev->string || !ev->string[0]) return false;
+    unsigned char c = (unsigned char)ev->string[0];
+    if (c < 0x20 || c == 0x7f) return false;
+    if (ev->state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) return false;
+    return true;
+}
+
 static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
     (void)widget;
     App *app = data;
@@ -2576,9 +2677,12 @@ static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
             return TRUE;
         case GDK_KEY_f:
         case GDK_KEY_F:
+            set_page(app, PAGE_PROC);
+            type_into_search(app, "f");
+            return TRUE;
         case GDK_KEY_slash:
             set_page(app, PAGE_PROC);
-            gtk_widget_grab_focus(app->search_entry);
+            type_into_search(app, "/");
             return TRUE;
         case GDK_KEY_space:
             gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app->pause_btn),
@@ -2587,11 +2691,12 @@ static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
         case GDK_KEY_Escape:
             set_page(app, PAGE_PROC);
             return TRUE;
-        case GDK_KEY_q:
-        case GDK_KEY_Q:
-            gtk_widget_destroy(app->window);
-            return TRUE;
         default:
+            if (is_search_char(ev)) {
+                set_page(app, PAGE_PROC);
+                type_into_search(app, ev->string);
+                return TRUE;
+            }
             return FALSE;
         }
     }
@@ -2603,13 +2708,10 @@ static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
         return TRUE;
     case GDK_KEY_f:
     case GDK_KEY_F:
-    case GDK_KEY_slash:
-        gtk_widget_grab_focus(app->search_entry);
+        type_into_search(app, "f");
         return TRUE;
-    case GDK_KEY_s:
-    case GDK_KEY_S:
-        if (!app->have_sample) return TRUE;
-        cycle_sort(app);
+    case GDK_KEY_slash:
+        type_into_search(app, "/");
         return TRUE;
     case GDK_KEY_Up:
     case GDK_KEY_KP_Up:
@@ -2642,11 +2744,11 @@ static gboolean key_cb(GtkWidget *widget, GdkEventKey *ev, gpointer data) {
     case GDK_KEY_Escape:
         if (app->filter[0]) clear_filter(app);
         return TRUE;
-    case GDK_KEY_q:
-    case GDK_KEY_Q:
-        gtk_widget_destroy(app->window);
-        return TRUE;
     default:
+        if (is_search_char(ev)) {
+            type_into_search(app, ev->string);
+            return TRUE;
+        }
         return FALSE;
     }
 }
@@ -2658,6 +2760,10 @@ static void on_destroy(GtkWidget *widget, gpointer data) {
     if (app->timer_id) {
         g_source_remove(app->timer_id);
         app->timer_id = 0;
+    }
+    if (app->first_id) {
+        g_source_remove(app->first_id);
+        app->first_id = 0;
     }
     if (app->resample_id) {
         g_source_remove(app->resample_id);
@@ -2987,12 +3093,13 @@ int monitor_ui_run(void) {
     gtk_widget_grab_focus(app->proc_area);
 
     update_live_pill(app);
-    update_mesh_label(app);
     update_status_label(app);
     update_side_stats(app);
     update_detail(app);
-    do_sample(app);
-    start_timer(app);
+    /* Let GTK map and paint the window first; the first /proc sample and
+     * mesh read run right after on the main loop instead of blocking the
+     * window from appearing. */
+    app->first_id = g_timeout_add(30, first_tick_cb, app);
     gtk_main();
     return 0;
 }
