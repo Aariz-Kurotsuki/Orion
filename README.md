@@ -83,10 +83,13 @@ Sampling happens once per second from a GLib timer on the main loop; the read
 is small and there is no worker thread. `focus-in` refreshes the passive mesh
 line, and the mesh is read only at startup, on focus, and on pause/resume.
 
-### Status and constellation mesh
+## Integration
 
-While the window is open, `<cache>/atlas-monitor/status.json` is written
-atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else `~/.cache`):
+ATLAS Monitor is a node in the ATLAS constellation (contract v1).
+
+**Publishes:** while the window is open, `<cache>/atlas-monitor/status.json`
+is written atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else
+`~/.cache`):
 
 ```json
 {"node":"atlas-monitor","contract":1,"version":"0.1.0","present":true,"pid":1234,
@@ -98,10 +101,20 @@ atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else `~/.cache`):
 
 `state` is `live` while sampling and `paused` while paused. The file is
 removed on exit, and `--status --json` prints it (or a `present:false`
-object). `--mesh` reads sibling status files for ATLAS Terminal, ATEX,
-AT-Find, ATLAS Edit and ATLAS Disk at startup/focus only — dead pids,
-malformed JSON and wrong node ids fail closed; AT-Find is allowed to have no
-pid.
+object).
+
+**Consumes (optional):** the window's bottom line and `--mesh` read the
+contract-v1 status files of sibling nodes — ATLAS Terminal, ATEX, AT-Find,
+ATLAS Edit and ATLAS Disk — from the same cache root at startup/focus only.
+Dead pids, malformed JSON and wrong node ids fail closed; AT-Find is allowed
+to have no pid. Nothing is polled or spawned.
+
+**One-line hooks for other nodes:**
+
+```sh
+atlas-monitor --status --json   # {"node":"atlas-monitor","contract":1,...,"present":true|false}
+atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
+```
 
 ## Limitations in 0.1.0
 
