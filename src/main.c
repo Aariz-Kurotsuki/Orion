@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (version) {
-        printf("atlas-monitor %s\n", MON_VERSION);
+        printf("Orion %s (atlas-monitor)\n", MON_VERSION);
         return 0;
     }
     if (status) return mon_status_print_json();
