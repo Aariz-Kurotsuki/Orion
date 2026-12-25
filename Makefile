@@ -44,15 +44,37 @@ test: tests/test_core
 run: atlas-monitor
 	./atlas-monitor --ui
 
+PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
+DATADIR ?= $(PREFIX)/share
+APPDIR ?= $(DATADIR)/applications
+ICONDIR ?= $(DATADIR)/icons/hicolor/scalable/apps
+
 install: atlas-monitor
-	install -Dm755 atlas-monitor $(DESTDIR)/usr/local/bin/atlas-monitor
-	install -Dm644 data/atlas-monitor.desktop $(DESTDIR)/usr/local/share/applications/atlas-monitor.desktop
-	install -Dm644 data/atlas-monitor.svg $(DESTDIR)/usr/local/share/icons/hicolor/scalable/apps/atlas-monitor.svg
+	install -Dm755 atlas-monitor "$(DESTDIR)$(BINDIR)/atlas-monitor"
+	install -Dm644 data/atlas-monitor.desktop "$(DESTDIR)$(APPDIR)/atlas-monitor.desktop"
+	install -Dm644 data/atlas-monitor.svg "$(DESTDIR)$(ICONDIR)/atlas-monitor.svg"
+	@if [ -z "$(DESTDIR)" ]; then \
+	  if command -v update-desktop-database >/dev/null 2>&1; then \
+	    update-desktop-database "$(APPDIR)" >/dev/null 2>&1 || true; \
+	  fi; \
+	  if command -v gtk-update-icon-cache >/dev/null 2>&1; then \
+	    gtk-update-icon-cache -f -t "$(DATADIR)/icons/hicolor" >/dev/null 2>&1 || true; \
+	  fi; \
+	fi
 
 uninstall:
-	rm -f $(DESTDIR)/usr/local/bin/atlas-monitor \
-	      $(DESTDIR)/usr/local/share/applications/atlas-monitor.desktop \
-	      $(DESTDIR)/usr/local/share/icons/hicolor/scalable/apps/atlas-monitor.svg
+	rm -f "$(DESTDIR)$(BINDIR)/atlas-monitor" \
+	      "$(DESTDIR)$(APPDIR)/atlas-monitor.desktop" \
+	      "$(DESTDIR)$(ICONDIR)/atlas-monitor.svg"
+	@if [ -z "$(DESTDIR)" ]; then \
+	  if command -v update-desktop-database >/dev/null 2>&1; then \
+	    update-desktop-database "$(APPDIR)" >/dev/null 2>&1 || true; \
+	  fi; \
+	  if command -v gtk-update-icon-cache >/dev/null 2>&1; then \
+	    gtk-update-icon-cache -f -t "$(DATADIR)/icons/hicolor" >/dev/null 2>&1 || true; \
+	  fi; \
+	fi
 
 clean:
 	rm -f atlas-monitor tests/test_core
