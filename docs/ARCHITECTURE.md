@@ -62,53 +62,110 @@ with either the GTK UI or a small stub when GTK3 is unavailable.
 ## UI (`src/ui/monitor_ui.c`)
 
 - A single static `App` holds the window, labels, drawing areas, sampler
-  state, preferences (`Prefs`) and theme pointer (`UiTheme`). Four built-in
-  HUD themes (Rose, Aurora, Amber, Ice) are hex palettes used both by a
-  generated GtkCssProvider and by the Cairo renderer through `parse_hex`.
+  state, preferences (`Prefs`), theme pointer (`UiTheme`), the process icon
+  cache and hover state. Eight built-in themes are hex palettes used both by
+  a generated GtkCssProvider and by the Cairo renderer through `parse_hex`:
+  Black and White (main canvases, no hue) plus Black/White · Blue/Gold/Rose
+  which only tint accents. Canvas/panel/card/border/text colors are identical
+  within each Black or White family, so accents never colour the main UI.
+  Old config ids (`rose`, `amber`, `aurora`, `ice`, `blue`, `gold`) are mapped
+  to a sensible variant when loading `monitor.conf`.
 - **Preferences** — loaded at startup from `<config>/atlas-monitor/monitor.conf`
   (`XDG_CONFIG_HOME`, else `~/.config`) with strict value checks, defaults
   applied first; changes are saved with `g_file_set_contents` after
-  `g_mkdir_with_parents`. The header gear button opens a GtkPopover with
-  refresh rate, theme and per-core visibility controls; the timer is
-  restarted on a rate change and the CSS provider reloaded on a theme change.
-- **Layout** — header bar (title, gear Preferences popover, Pause toggle), a
-  3×2 grid of CSS cards (CPU, Memory, Swap, Network, Uptime, Processes) with
-  Cairo meter strips under CPU/Memory/Swap, three equal-width Cairo panels
-  (CPU %, Memory %, Network rx/tx history, 120 samples each), a Cairo
-  per-core tile grid, a process panel (title, search entry, custom-drawn
-  table, selected-process detail line) and a bottom status line for the
-  ATLAS constellation summary.
-- **Rendering** — graphs draw rounded panels, grid lines, smoothed cubic
-  curves with linear-gradient fills, a latest-point dot and Pango labels;
-  network curves auto-scale to the history peak. Core tiles wrap into rows
-  by width and colour by load. The process table draws header/sort arrows,
-  alternating rows, selected-row highlight, CPU/MEM usage bars behind the
-  cells, a Pango-ellipsized name column and a drawn scrollbar thumb.
-- **Process interaction** — `rebuild_matches` periodically filters/sorts the
-  tracked union into `App.matches` (case-folded name/cmd/PID match, insertion
-  sort by the selected column/direction, selection preserved by PID).
-  Header clicks set the sort, row clicks and Up/Down/PageUp/PageDown/Home/End
-  select a row, the wheel scrolls, and the detail line shows PID, state, CPU,
-  RSS and command line. Sort preferences are persisted.
+  `g_mkdir_with_parents`. The **Settings** button at the bottom of the
+  sidebar pops a GtkPopover (anchored to the button via
+  `gtk_popover_set_relative_to`) with refresh rate, theme and per-core
+  visibility controls; the timer is restarted on a rate change and the CSS
+  provider reloaded plus theme icons retinted on a theme change.
+- **Glass** — at startup `monitor_ui_run` checks
+  `gdk_screen_is_composited()` and `gdk_screen_get_rgba_visual()`; if both
+  exist (and `ATLAS_MONITOR_OPAQUE` is not `1`), the window gets the RGBA
+  visual and `app_paintable`, and `apply_theme_css` emits translucent window
+  (`0.80`), header (`0.58→0.44` gradient) and sidebar (`0.42→0.35` gradient)
+  colors; Cairo cards drop slightly to `0.90`. Without a compositor the same
+  colors are emitted fully opaque. Backdrop blur is left to the compositor's
+  blur rule; Monitor never captures the screen.
+- **Layout** — a custom `GtkHeaderBar` (`mon-header`) with a Cairo-drawn
+  ATLAS logo, brand label, LIVE/PAUSED pill, a `GtkStack` custom title that
+  swaps between the process search entry and a PERFORMANCE pill, and a Pause
+  button (no menu/tab strip). A 196 px sidebar holds the two nav buttons
+  (`.mon-nav.active`), an activity summary, the ATLAS mesh label, a status
+  line and — at the very bottom — a **Settings** button (`.mon-settings`)
+  with the gear icon that pops the Preferences popover. Both sidebar and
+  header are themable translucent surfaces. A `GtkStack` with slide
+  transitions holds the two pages.
+- **Icons** — `get_proc_icon` maps process names to icon-theme names (with a
+  static alias table for terminals, browsers, editors, ATLAS tools, common
+  apps), tries alias → lowercase name → name, and caches the 18 px GdkPixbuf
+  (or a sentinel for "no icon") in `app->icon_cache`. Cairo draws it via
+  `gdk_cairo_set_source_pixbuf`; processes without an icon get a neutral
+  monochrome initial tile. `load_theme_icons` loads tinted symbolic icons for
+  the four Performance resource tiles with the theme's text colour and runs
+  again whenever the theme changes. The process-name lookup is bounded to
+  the 64 tracked processes per sample.
+- **Hover** — `proc_area` and `perf_area` listen for motion and leave
+  events: rows and group headers show a subtle hover fill, table headers and
+  tiles set a pointer cursor, and the selected resource tile gets a hover
+  tint. `hover_row`, `hover_col` and `hover_tile` only trigger a redraw when
+  they change.
+- **Processes page** — `draw_proc_cb` renders a custom-drawn table with a
+  40 px header (aggregate CPU %/MEM % big numbers and sortable Name/PID/
+  Status/CPU/MEMORY labels), collapsible group rows, 30 px process rows
+  (22×22 rounded monogram icon from a name-hash HSL colour, name, PID,
+  status dot+word, CPU and memory heat cells with alpha scaled by
+  `sqrt(value/max)`), and a drawn scrollbar. Below it a detail line and a
+  red *End task* button sit in a GTK row. `proc_press_cb` hit-tests header
+  columns, group rows (collapse) and process rows (selection);
+  `proc_scroll_cb` handles wheel scrolling; `rebuild_matches` splits tracked
+  processes into `is_app` groups, applies the case-folded filter, insertion-
+  sorts both groups by the selected key/direction, rebuilds `ProcRow`s,
+  keeps selection by PID and computes the heat maxima. `end_task_clicked`
+  opens a `GtkMessageDialog`, then `perform_end_task` verifies the target is
+  not PID 1/self, checks `/proc/<pid>` ownership against `getuid()` (root
+  bypasses), sends `SIGTERM`, reports the result in the detail line and
+  schedules a one-off resample 350 ms later.
+- **Performance page** — `draw_perf_cb` draws four resource tiles
+  (CPU/Memory/Swap/Network) with live sparklines into `app->perf_tiles[]`
+  for click hit-testing, then a panel with the resource title, big current
+  value, a large smoothed gradient graph (120 samples, network auto-scaled
+  to peak), four stat tiles and a detail area: per-core grid (columns wrap
+  to width, height fill coloured by load), memory/swap composition bars, or
+  network traffic share. `perf_press_cb` selects a clicked tile; arrow keys
+  cycle resources.
+- **Rendering helpers** — shared Cairo/Pango helpers (`rounded_rect`,
+  `draw_text`, `draw_text_ellipsized`, `draw_text_centered`, `text_width`,
+  `parse_hex`, `set_color`, `hex_rgba`), smoothed cubic `draw_curve` with
+  linear-gradient fill and end dot, `draw_grid`, `draw_stat_tile`,
+  `draw_comp_bar`/`draw_split_bar`, `draw_legend`, `draw_pixbuf_centered`
+  for icons, and the neutral initial-tile fallback (no hue hashing). Heat
+  cells use the theme accent/accent2 with alpha scaled by `sqrt(frac)`;
+  state text uses theme-neutral good/accent2/warn values which are grayscale
+  in the monochrome themes.
 - **Sampling** — `do_sample` calls `mon_sample` once immediately when the
   window opens and then from a `g_timeout_add` timer using
-  `prefs.refresh_ms`. Each success pushes CPU/memory/network rx/tx into fixed
-  120-sample histories (`memmove` shift), rebuilds process matches, updates
-  labels, queues redraws, writes status JSON with state `live` or `paused`,
-  and while paused refreshes the mesh line. A failed sample shows the error
-  without discarding previous values.
-- **Pausing** — the Pause/Resume toggle sets `app->paused`; pausing writes
-  `state:"paused"`, keeps the cards frozen and shows a hint. Resuming writes
-  `live` and samples immediately; the next delta spans the paused gap.
+  `prefs.refresh_ms`. Each success pushes CPU/memory/swap/network rx/tx into
+  fixed 120-sample histories (`memmove` shift), rebuilds process matches,
+  updates sidebar/detail/status labels, queues redraws, writes status JSON
+  with state `live` or `paused`, and refreshes the mesh line every 5
+  samples. A failed sample shows the error without discarding previous
+  values.
+- **Pausing** — the Pause/Resume toggle sets `app->paused` and updates the
+  top-bar pill (`mon-live-paused`); pausing writes `state:"paused"`, keeps
+  the data frozen and shows a hint. Resuming writes `live` and samples
+  immediately; the next delta spans the paused gap.
 - **Filter** — a `GtkSearchEntry` stores a bounded (96-char) needle in
   `App.filter`; `search-changed` rebuilds matches from the cached sample
-  without resampling. `stop-search` (Esc) clears the field, re-renders and
-  returns focus to the process drawing area, which is `can-focus`; startup
-  focus lands there too so Space/F/S/arrow/q/Ctrl+Q work as window shortcuts
-  until the entry is focused, and `key_cb` ignores keys (except Ctrl+Q/F)
-  while the entry is focused.
-- **Shutdown** — cancels the timer, removes `status.json`, frees the sampler
-  state (process tables), the CSS provider and quits the GTK loop.
+  without resampling. `stop-search` (Esc) or `clear_filter` empties the
+  field, re-renders and returns focus to the active drawing area.
+- **Keys** — `key_cb` on the window handles Ctrl+Q (quit), Ctrl+F (focus
+  search), Space (pause), F or / (search), S (cycle sort), arrows/
+  PageUp/PageDown/Home/End (selection), Delete (End task), Esc (switch page
+  or clear filter), q (quit), and on the Performance page arrows switch
+  resources. Typing in the search entry passes through untouched.
+- **Shutdown** — cancels the timer and any pending resample, removes
+  `status.json`, frees the sampler state, the CSS provider and quits the GTK
+  loop.
 
 ## Tests
 
@@ -119,5 +176,8 @@ and a vanished pid), zero-interval behaviour, missing `MemAvailable`
 fallback, missing-root and NULL handling, report text/JSON, status
 write/remove, the 64-process candidate cap with RSS ordering, and mesh
 parsing for live, no-pid, dead-pid and malformed entries. The UI layer
-(preferences persistence, themes, sorting, filter, command-line detail) is
-checked with the built binary under Xvfb.
+(preferences persistence, theme variants, icons, hover, sorting, group
+collapse, filter, End task dialog, Performance resource switching, Settings
+popover) is checked with the built binary under Xvfb. Glass rendering needs
+a compositor, which Xvfb does not provide; the opaque fallback is what those
+checks exercise.

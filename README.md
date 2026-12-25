@@ -3,7 +3,11 @@
 A small, fast system monitor for the ATLAS desktop, written from scratch in
 C99 with only GTK3, Cairo and Pango for the window.
 
-![ATLAS Monitor showing CPU, memory, swap, network, per-core load, history graphs, top processes and the ATLAS constellation line](docs/atlas-monitor.png)
+![ATLAS Monitor 0.4.0 Processes page in the Black · Blue theme: custom ATLAS header bar, sidebar with Settings, icon-bearing process table with heat cells and End task bar](docs/atlas-monitor.png)
+
+![ATLAS Monitor 0.4.0 Performance page: resource tiles with icons and sparklines, large utilization graph, stat tiles and per-core grid](docs/atlas-monitor-performance.png)
+
+![ATLAS Monitor 0.4.0 Processes page in the White · Blue theme](docs/atlas-monitor-white.png)
 
 ATLAS Monitor does not call `top`, `free`, `ps`, `vnstat` or any desktop
 monitor library. The `/proc` parser, rate calculator, per-process CPU
@@ -24,22 +28,47 @@ accounting, history graphs, JSON writer and status/mesh code are its own.
   names and command lines are sanitized for control bytes and invalid UTF-8;
   the tracked set is a union of the top 40 CPU processes and the largest-RSS
   processes (up to 64 total), while the true process count is reported.
-- **Sortable process table** — click any header (PID, CPU %, MEMORY, NAME) or
-  press **S** to cycle the sort; the selected row can be moved with the arrow
-  keys / PageUp / PageDown, and the detail line shows its PID, state, CPU,
-  RSS and full command line from `/proc/<pid>/cmdline` (falling back to the
-  process name).
-- **Process filter** — type in the filter field to show only tracked
-  processes whose name, command line or PID contains the text (UTF-8 aware,
-  case-insensitive); the `PROCESSES` card shows how many match. Esc clears
-  the filter and returns to the window shortcuts.
-- **Live HUD with Cairo** — CPU, memory and network history graphs (120
-  samples), a per-core tile grid, usage bars behind the process numbers and
-  rounded dark cards are drawn with the tool's own renderer, no chart library.
-  Four accent themes (Rose, Aurora, Amber, Ice) are available in Preferences.
-- **Preferences** — the gear button opens a popover to change the refresh
-  rate (0.5/1/2/5 s), HUD theme and per-core panel visibility. Preferences are
-  validated and saved to `$XDG_CONFIG_HOME/atlas-monitor/monitor.conf` (else
+- **Task-Manager-style layout with its own ATLAS skin** — a custom top bar
+  (logo, brand, live/paused pill, centered search or page pill, Pause) and a
+  sidebar with *Processes*, *Performance*, live activity, ATLAS mesh and a
+  **Settings** button at the bottom, instead of a menu/tab strip. Pages slide
+  between *Processes* and *Performance*.
+- **Frosted glass header and sidebar** — when the desktop has a compositing
+  manager and an RGBA visual, the window is RGBA and the top bar/sidebar are
+  translucent (with the main cards lightly so), so the desktop and any
+  compositor blur rule (KWin, Hyprland, swayfx, picom blur, etc.) show
+  through. Without a compositor, or with `ATLAS_MONITOR_OPAQUE=1`, the UI
+  stays fully opaque so nothing renders as black holes.
+- **Monochrome main themes with accent fades** — the main canvas is always
+  pure black or white: **Black**, **White**, plus **Black · Blue / Gold /
+  Rose** and **White · Blue / Gold / Rose**. Accent variants only tint the
+  fading details (selection, heat cells, graphs, logo, active nav, big
+  numbers), never the canvas or text. No hue is hard-coded elsewhere.
+- **Real icons** — process rows look up their icon in the icon theme (with
+  hints for terminals, browsers, editors, file managers, ATLAS tools and
+  common apps); resource tiles and sidebar buttons use symbolic icons, and
+  a calm monochrome initial tile is the fallback when no icon exists. Rows
+  and tiles have hover highlights and pointer cursors.
+- **Processes page** — aggregated CPU % and memory % in the table header,
+  sortable columns (Name, PID, Status, CPU %, Memory), fade-mapped CPU and
+  memory heat cells, and collapsible **Apps** / **Background & system**
+  groups. Apps are processes attached to a terminal/display (tty or
+  `DISPLAY`/`WAYLAND_DISPLAY` in their environment); the rest are background
+  and system tasks.
+- **End task** — the bottom bar shows the selected process (PID, state, CPU,
+  RSS, command line) and an *End task* button. After a confirmation dialog it
+  sends `SIGTERM` only to your own processes, never PID 1 or Monitor itself,
+  and refuses other users' processes with a message.
+- **Performance page** — four resource tiles (CPU, Memory, Swap, Network)
+  with live sparklines, a large smoothed history graph (120 samples, network
+  auto-scaled), four stat tiles and a detail panel: per-core load grid,
+  memory/swap composition bars, or network traffic share. Click a tile or use
+  the arrow keys to switch resource.
+- **Preferences** — the **Settings** button at the bottom of the sidebar opens
+  a popover to change the refresh rate (0.5/1/2/5 s), theme (the eight
+  Black/White and Blue/Gold/Rose variants) and per-core panel visibility.
+  Preferences are validated and saved to
+  `$XDG_CONFIG_HOME/atlas-monitor/monitor.conf` (else
   `~/.config/atlas-monitor/monitor.conf`); sorting choices are saved too.
 - **Pause and resume** — Space or the Pause button freezes sampling, keeps the
   last reading on screen, and publishes `state:"paused"`; resume samples
@@ -88,20 +117,30 @@ state).
 
 ### Window controls
 
-- **Filter processes** — click the filter field, press **F** or **/** to
-  focus it and type to narrow the table; **Esc** clears it and moves focus
-  back to the window (typing `q` or Space in the field edits the filter
-  instead of pausing or closing).
-- **Sort processes** — click a column header to sort by PID, CPU %, memory or
-  name; click again to reverse. **S** cycles the sort columns.
+- **Pages** — click *Processes* or *Performance* in the sidebar. **Esc** on
+  the Performance page returns to Processes.
+- **Settings** — the button at the bottom of the sidebar opens the
+  Preferences popover (refresh rate, theme, per-core panel).
+- **Filter processes** — click the search field in the top bar, press **F**
+  or **/** to focus it and type to narrow the table by name, PID or command
+  line; **Esc** clears it and returns focus to the window (typing `q` or
+  Space in the field edits the filter instead of pausing or closing).
+- **Sort processes** — click a column header to sort by Name, PID, Status,
+  CPU % or Memory; click again to reverse. **S** cycles the sort columns.
+- **Groups** — click *Apps* or *Background & system* to collapse/expand it;
+  counts include the processes currently matching the filter.
 - **Select/inspect** — click a row or use **Up/Down/PageUp/PageDown/Home/End**;
-  the line below the table shows the command line of the selected process.
-  The mouse wheel scrolls the table when there are more matches than rows.
-- **Pause / Resume** button or **Space** freezes and resumes sampling.
-- **q**, **Ctrl+Q** or **Esc** closes the window (when the filter is not
-  focused).
-- The bottom status line shows the sibling ATLAS constellation summary when
-  other nodes are present; hover it for per-node details (path, branch, theme,
+  the bottom bar shows PID, state, CPU, RSS and the command line.
+- **End task** — click the button or press **Delete** and confirm; Monitor
+  sends `SIGTERM` to the selected process (own processes only).
+- **Performance** — click a resource tile or use the arrow keys; **Space**
+  toggles pause from either page.
+- **Pause / Resume** button or **Space** freezes and resumes sampling; the
+  top-bar pill shows `LIVE` or `PAUSED`.
+- **q**, **Ctrl+Q** or closing the window quits; **Ctrl+F** jumps to the
+  search field.
+- The sidebar shows activity figures and the sibling ATLAS constellation
+  summary; hover the mesh label for per-node details (path, branch, theme,
   version, indexed files, scan state).
 
 Sampling happens on a GLib timer on the main loop (once per second by
@@ -118,7 +157,7 @@ is written atomically (`ATLAS_CACHE_DIR`, else `XDG_CACHE_HOME`, else
 `~/.cache`):
 
 ```json
-{"node":"atlas-monitor","contract":1,"version":"0.3.0","present":true,"pid":1234,
+{"node":"atlas-monitor","contract":1,"version":"0.4.0","present":true,"pid":1234,
  "updated":1700000000,"state":"live","cpu":12.50,"ncpu":4,"mem_pct":31.80,
  "mem_used_kb":2535800,"mem_total_kb":7972040,"swap_pct":18.60,"load":1.54,
  "load1":1.66,"load2":1.69,"procs":213,"running":5,"uptime":121133.50,
@@ -142,7 +181,7 @@ atlas-monitor --status --json   # {"node":"atlas-monitor","contract":1,...,"pres
 atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
 ```
 
-## Limitations in 0.3.0
+## Limitations in 0.4.0
 
 - Linux `/proc` only; there is no support for other operating systems or
   non-procfs mounts beyond pointing `ATLAS_MONITOR_PROC` at a proc-shaped
@@ -154,8 +193,19 @@ atlas-monitor --mesh --json     # {"node":"atlas-monitor",...,"mesh":{...}}
   short-lived processes can be missed between samples.
 - The process table and filter operate on the up to 64 tracked candidates
   (a union of top CPU and top RSS processes), not every process on the
-  system. There is no signal sending and no disk I/O or temperature sensors
-  yet.
+  system. Short-lived or low-CPU/low-memory processes (for example a tiny
+  `sleep`) may not appear until they use enough CPU or memory; there is no
+  disk I/O or temperature sensor yet.
+- *End task* sends only `SIGTERM` after confirmation; there is no "End task
+  tree", force-kill button or elevation prompt.
+- App vs background grouping is a heuristic based on tty/display environment
+  variables, not a desktop app inventory.
+- Process icons are matched by name (with built-in aliases) against the
+  installed icon theme; unknown processes show a neutral initial tile.
+- Backdrop blur is done by the desktop compositor, not by Monitor: Monitor
+  only provides the translucent RGBA window, so the glass look depends on the
+  compositor's blur setting. Without a compositor the window is opaque.
+- Hover/motion tracking redraws the drawing areas on pointer movement.
 - Memory follows `MemAvailable` when present (falling back to
   free+buffers+cached); cgroup/container limits are not considered.
 - History holds 120 samples per graph and is not persisted between runs.
@@ -171,6 +221,9 @@ formatting and UTF-8/JSON helpers, bounded reads and atomic writes, a fake
 proc root covering CPU/per-core/per-process deltas, load average, uptime,
 memory and swap fallbacks, `/proc/net/dev` non-loopback sums and rates, zero
 interval handling, missing-proc failure, report text/JSON, status
-path/write/remove, capped process candidates, and mesh parsing with
-present/no-pid/dead-pid/malformed nodes. The GUI prefs, themes, sorting and
-command-line fallback are verified manually under Xvfb.
+path/write/remove, capped process candidates, command-line join/fallback and
+environment-based app classification, and mesh parsing with
+present/no-pid/dead-pid/malformed nodes. The GUI (pages, filter, sorting,
+group collapse, heat cells, real icons, hover, End task confirmation,
+Performance tiles, theme variants and preference persistence) is verified
+manually under Xvfb.

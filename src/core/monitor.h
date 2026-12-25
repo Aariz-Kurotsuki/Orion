@@ -20,6 +20,8 @@ typedef struct {
     double cpu_pct;
     unsigned long long rss_kb;
     char state;
+    long tty_nr;  /* controlling terminal, 0 if none */
+    bool is_app;  /* has a tty or a DISPLAY/WAYLAND_DISPLAY environment */
 } MonProc;
 
 typedef struct {

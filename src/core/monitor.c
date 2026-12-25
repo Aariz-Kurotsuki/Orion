@@ -199,7 +199,8 @@ static void sanitize_copy(char *dst, size_t dstsz, const char *src,
 
 static bool parse_proc_stat(const char *buf, char *name, size_t namesz,
                            char *state, unsigned long long *ticks,
-                           unsigned long long *start, unsigned long long *rss) {
+                           unsigned long long *start, unsigned long long *rss,
+                           long *tty_nr) {
     const char *lparen = strchr(buf, '(');
     const char *rparen = strrchr(buf, ')');
     if (!lparen || !rparen || rparen < lparen) return false;
@@ -219,9 +220,12 @@ static bool parse_proc_stat(const char *buf, char *name, size_t namesz,
          has_rss = false;
     char *save = NULL;
     int idx = 0;
+    long tty = 0;
     for (char *tok = strtok_r(rest, " \t\n", &save); tok;
          tok = strtok_r(NULL, " \t\n", &save), idx++) {
-        if (idx == 10) {
+        if (idx == 3) {
+            tty = strtol(tok, NULL, 10);
+        } else if (idx == 10) {
             utime = strtoull(tok, NULL, 10);
             has_utime = true;
         } else if (idx == 11) {
@@ -241,6 +245,7 @@ static bool parse_proc_stat(const char *buf, char *name, size_t namesz,
     *ticks = utime + stime;
     *start = stt;
     *rss = rss_pages;
+    if (tty_nr) *tty_nr = tty;
     return true;
 }
 
@@ -250,6 +255,7 @@ typedef struct {
     double cpu_pct;
     unsigned long long rss_kb;
     char state;
+    long tty_nr;
     unsigned long long ticks;
     unsigned long long start;
 } ProcCand;
@@ -272,6 +278,31 @@ static int cand_cmp_rss(const void *a, const void *b) {
     return 0;
 }
 
+/* Checks a bounded slice of /proc/<pid>/environ for a graphical session. */
+static bool proc_has_display(const char *root, long pid) {
+    char rel[64], path[PATH_MAX];
+    snprintf(rel, sizeof rel, "%ld/environ", pid);
+    int n = snprintf(path, sizeof path, "%s/%s", root, rel);
+    if (n < 0 || (size_t)n >= sizeof path) return false;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    char buf[4096];
+    ssize_t got = read(fd, buf, sizeof buf);
+    close(fd);
+    if (got <= 0) return false;
+    ssize_t i = 0;
+    while (i < got) {
+        size_t remain = (size_t)(got - i);
+        size_t len = 0;
+        while (len < remain && buf[i + len] != '\0') len++;
+        if ((len > 8 && strncmp(buf + i, "DISPLAY=", 8) == 0) ||
+            (len > 16 && strncmp(buf + i, "WAYLAND_DISPLAY=", 16) == 0))
+            return true;
+        i += (ssize_t)len + 1;
+    }
+    return false;
+}
+
 /* Reads /proc/<pid>/cmdline (NUL-separated) into a display string. */
 static void read_proc_cmd(const char *root, long pid, const char *fallback,
                           char *out, size_t outsz) {
@@ -283,7 +314,15 @@ static void read_proc_cmd(const char *root, long pid, const char *fallback,
     int n = snprintf(path, sizeof path, "%s/%s", root, rel);
     if (n < 0 || (size_t)n >= sizeof path) return;
     int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return;
+    if (fd < 0) {
+        if (fallback) {
+            size_t flen = strlen(fallback);
+            if (flen >= outsz) flen = outsz - 1;
+            memcpy(out, fallback, flen);
+            out[flen] = '\0';
+        }
+        return;
+    }
     char buf[512];
     ssize_t got = 0;
     while (got < (ssize_t)sizeof buf) {
@@ -366,8 +405,9 @@ static void scan_processes(const char *root, MonState *state, double dt,
         char name[32] = "";
         char st = '?';
         unsigned long long ticks = 0, start = 0, rss_pages = 0;
+        long tty_nr = 0;
         bool ok = parse_proc_stat(data, name, sizeof name, &st, &ticks,
-                                  &start, &rss_pages);
+                                  &start, &rss_pages, &tty_nr);
         free(data);
         if (!ok) continue;
 
@@ -409,6 +449,7 @@ static void scan_processes(const char *root, MonState *state, double dt,
         cands[ncand].cpu_pct = cpu;
         cands[ncand].rss_kb = rss_kb;
         cands[ncand].state = st;
+        cands[ncand].tty_nr = tty_nr;
         cands[ncand].ticks = ticks;
         cands[ncand].start = start;
         ncand++;
@@ -468,7 +509,9 @@ static void scan_processes(const char *root, MonState *state, double dt,
         mp->cpu_pct = cands[i].cpu_pct;
         mp->rss_kb = cands[i].rss_kb;
         mp->state = cands[i].state;
+        mp->tty_nr = cands[i].tty_nr;
         read_proc_cmd(root, mp->pid, mp->name, mp->cmd, sizeof mp->cmd);
+        mp->is_app = cands[i].tty_nr != 0 || proc_has_display(root, mp->pid);
     }
     free(cands);
     if (!oom) {

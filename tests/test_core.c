@@ -167,6 +167,25 @@ static void test_monitor(const char *base) {
           "write fake net/dev");
     make_pid(proc, "100", "busy worker", 'R', 10, 5, 500, 250);
     make_pid(proc, "200", "sleeper", 'S', 100, 100, 400, 1000);
+    char binpath[PATH_MAX];
+    join(binpath, sizeof binpath, proc, "100/cmdline");
+    {
+        static const char cmdline[] = "busy\0worker\0--fast\0";
+        FILE *cf = fopen(binpath, "wb");
+        if (cf) {
+            fwrite(cmdline, 1, sizeof cmdline - 1, cf);
+            fclose(cf);
+        }
+    }
+    join(binpath, sizeof binpath, proc, "100/environ");
+    {
+        static const char env[] = "PATH=/bin\0DISPLAY=:0\0";
+        FILE *ef = fopen(binpath, "wb");
+        if (ef) {
+            fwrite(env, 1, sizeof env - 1, ef);
+            fclose(ef);
+        }
+    }
     char nonpid[PATH_MAX];
     join(nonpid, sizeof nonpid, proc, "self");
     mon_mkdir_p(nonpid, 0700);
@@ -203,6 +222,12 @@ static void test_monitor(const char *base) {
     check(s1.top[0].rss_kb == rss_kb &&
               s1.top[1].rss_kb == 250ULL * (unsigned long long)(pagesz / 1024),
           "process rss converted");
+    check(strcmp(s1.top[1].cmd, "busy worker --fast") == 0,
+          "process cmdline joined and sanitized");
+    check(strcmp(s1.top[0].cmd, "sleeper") == 0,
+          "process cmdline falls back to name");
+    check(s1.top[1].is_app && !s1.top[0].is_app,
+          "display environment marks app process");
 
     /* Advance counters by 2 seconds. */
     join(path, sizeof path, proc, "stat");
